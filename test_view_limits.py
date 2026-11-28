@@ -12,33 +12,39 @@ from view_limits import (
 
 
 class GridTicksTests(unittest.TestCase):
-    def test_ticks_keep_world_spacing_when_zoomed_in(self):
-        base = ((-100.0, 100.0),) * 3
+    def test_ticks_use_the_fixed_300_mm_scale(self):
+        self.assertEqual(
+            grid_ticks(-700.0, 700.0),
+            (-600.0, -300.0, 0.0, 300.0, 600.0),
+        )
+
+    def test_zooming_in_keeps_the_same_300_mm_spacing(self):
+        base = ((-700.0, 700.0),) * 3
         zoomed = zoom_limits(base, 0.5)
+        ticks = grid_ticks(zoomed[0][0], zoomed[0][1])
 
-        self.assertEqual(
-            grid_ticks(-100.0, 100.0, span(base)),
-            (-100.0, -50.0, 0.0, 50.0, 100.0),
-        )
-        self.assertEqual(
-            grid_ticks(zoomed[0][0], zoomed[0][1], span(base)),
-            (-50.0, 0.0, 50.0),
-        )
+        self.assertEqual(ticks, (-300.0, 0.0, 300.0))
+        self.assertTrue(all(math.isclose(b - a, 300.0)
+                            for a, b in zip(ticks, ticks[1:])))
 
-    def test_zoom_out_reveals_more_ticks_at_the_same_world_spacing(self):
-        base = ((-100.0, 100.0),) * 3
+    def test_zoom_out_reveals_more_ticks_at_the_same_300_mm_spacing(self):
+        base = ((-700.0, 700.0),) * 3
         zoomed = zoom_limits(base, 2.0)
-        ticks = grid_ticks(zoomed[0][0], zoomed[0][1], span(base))
+        ticks = grid_ticks(zoomed[0][0], zoomed[0][1])
 
-        self.assertGreater(len(ticks), 5)
-        self.assertEqual(tuple(round(b - a, 6) for a, b in zip(ticks, ticks[1:])),
-                         tuple(50.0 for _ in range(len(ticks) - 1)))
+        self.assertEqual(
+            ticks,
+            (-1200.0, -900.0, -600.0, -300.0, 0.0,
+             300.0, 600.0, 900.0, 1200.0),
+        )
+        self.assertTrue(all(math.isclose(b - a, 300.0)
+                            for a, b in zip(ticks, ticks[1:])))
 
     def test_zero_is_kept_while_it_is_visible(self):
-        self.assertIn(0.0, grid_ticks(-30.0, 90.0, 200.0))
-        self.assertNotIn(0.0, grid_ticks(20.0, 90.0, 200.0))
+        self.assertIn(0.0, grid_ticks(-100.0, 200.0))
+        self.assertNotIn(0.0, grid_ticks(100.0, 200.0))
 
-    def test_invalid_reference_span_is_rejected(self):
+    def test_invalid_step_is_rejected(self):
         with self.assertRaises(ValueError):
             grid_ticks(-1.0, 1.0, 0.0)
 

@@ -11,6 +11,7 @@ ZOOM_IN_FACTOR = 0.9
 ZOOM_OUT_FACTOR = 1.0 / ZOOM_IN_FACTOR
 MIN_ZOOM_FRACTION = 0.05
 MAX_ZOOM_FRACTION = 20.0
+GRID_STEP_MM = 300.0
 
 
 def zoom_limits(
@@ -62,24 +63,20 @@ def origin_centered_limits(limits: Iterable[tuple[float, float]]) -> Limits:
 def grid_ticks(
     low: float,
     high: float,
-    reference_span: float,
-    divisions: int = 4,
+    step: float = GRID_STEP_MM,
 ) -> tuple[float, ...]:
-    """World-space grid ticks with a spacing fixed by ``reference_span``.
+    """World-space grid ticks at a fixed millimetre step.
 
-    Unlike a viewport-normalised locator, the step here never changes when the
-    camera zooms.  Zooming in therefore spreads the grid apart and shows fewer
-    cells; zooming out reveals more cells at the same world spacing.  Zero is
-    included whenever the view contains the arm origin.
+    The default scale is ``0, 300, 600, 900, ...`` (and their negatives), so
+    every grid line lands on a round physical position.  Zooming in shows fewer
+    lines at the same spacing; zooming out reveals more.  Zero is included
+    whenever the view contains the arm origin.
     """
-    if reference_span <= 0:
-        raise ValueError("reference span must be greater than zero")
-    if divisions < 1:
-        raise ValueError("divisions must be at least 1")
+    if step <= 0:
+        raise ValueError("grid step must be greater than zero")
     low, high = float(low), float(high)
     if high < low:
         low, high = high, low
-    step = reference_span / divisions
     first = math.floor(low / step)
     last = math.ceil(high / step)
     tolerance = step * 1e-9

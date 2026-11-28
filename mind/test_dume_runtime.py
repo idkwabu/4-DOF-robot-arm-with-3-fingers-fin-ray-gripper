@@ -169,10 +169,34 @@ class DumERuntimeTests(unittest.TestCase):
                 if coordinate != axis:
                     self.assertAlmostEqual(value, 0.0)
 
-    def test_robot_view_grid_tick_labels_follow_limits(self):
+    def test_robot_view_axis_labels_use_true_3d_positions(self):
+        labels = []
+
+        class FakeText3D:
+            def __init__(self, axis):
+                self.axis = axis
+
+            def set_position_3d(self, xyz):
+                labels.append((self.axis, tuple(xyz)))
+
+        view = dume.RobotView.__new__(dume.RobotView)
+        view._axis_guides = tuple(
+            SimpleNamespace(set_data_3d=lambda *arrays: None) for _ in range(3)
+        )
+        view._axis_labels = tuple(FakeText3D(axis) for axis in ("x", "y", "z"))
+
+        dume.RobotView._draw_axis_guides(view, ((-100.0, 100.0),) * 3)
+
+        positions = dict(labels)
+        self.assertEqual(set(positions), {"x", "y", "z"})
+        self.assertAlmostEqual(positions["x"][0], 72.8)
+        self.assertAlmostEqual(positions["y"][1], 72.8)
+        self.assertAlmostEqual(positions["z"][2], 72.8)
+        self.assertEqual(positions["z"][:2], (0.0, 0.0))
+
+    def test_robot_view_grid_tick_labels_use_the_300_mm_scale(self):
         log = []
         view = dume.RobotView.__new__(dume.RobotView)
-        view._GRID_LINES = 3
 
         class FakeText:
             def __init__(self, axis, index):
@@ -189,22 +213,26 @@ class DumERuntimeTests(unittest.TestCase):
                 log.append((self.axis, self.index, "visible", visible))
 
         view._tick_labels = {
-            axis: [FakeText(axis, index) for index in range(4)]
+            axis: [
+                FakeText(axis, index)
+                for index in range(dume.RobotView._TICK_LABELS)
+            ]
             for axis in ("x", "y", "z")
         }
 
-        dume.RobotView._draw_grid_tick_labels(view, ((-100.0, 100.0),) * 3)
-        first_texts = [entry[3] for entry in log if entry[2] == "text"]
+        dume.RobotView._draw_grid_tick_labels(view, ((-700.0, 700.0),) * 3)
+        first_texts = [
+            entry[3] for entry in log if entry[0] == "x" and entry[2] == "text"
+        ]
 
         log.clear()
-        dume.RobotView._draw_grid_tick_labels(view, ((-10.0, 10.0),) * 3)
-        zoomed_texts = [entry[3] for entry in log if entry[2] == "text"]
+        dume.RobotView._draw_grid_tick_labels(view, ((-100.0, 100.0),) * 3)
+        zoomed_texts = [
+            entry[3] for entry in log if entry[0] == "x" and entry[2] == "text"
+        ]
 
-        self.assertIn("-100", first_texts)
-        self.assertIn("100", first_texts)
-        self.assertIn("-10", zoomed_texts)
-        self.assertIn("10", zoomed_texts)
-        self.assertNotIn("-100", zoomed_texts)
+        self.assertEqual(first_texts, ["-600", "-300", "0", "300", "600"])
+        self.assertEqual(zoomed_texts, ["0"])
 
     def test_anim_step_jumps_to_the_frame_due_at_elapsed_time(self):
         frames = tuple(range(6))

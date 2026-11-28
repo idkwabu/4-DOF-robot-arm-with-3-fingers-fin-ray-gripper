@@ -40,7 +40,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from robot_contract import JOINT_LIMITS
-from view_limits import grid_ticks as _world_grid_ticks
+from view_limits import GRID_STEP_MM, grid_ticks as _world_grid_ticks
 
 # =====================================================================
 # 2. ROBOT CONFIGURATION  (the single place robot dimensions live)
@@ -1230,6 +1230,19 @@ def animation_limits(
     )
 
 
+def _set_text_position_3d(artist, xyz: Tuple[float, float, float]) -> None:
+    """Position a 3D text artist across Matplotlib versions.
+
+    Matplotlib 3.10+ exposes ``set_position_3d``; older ``Text3D`` artists take
+    the full ``(x, y, z)`` tuple through ``set_position`` instead.
+    """
+    setter = getattr(artist, "set_position_3d", None)
+    if callable(setter):
+        setter(tuple(float(value) for value in xyz))
+    else:
+        artist.set_position(tuple(float(value) for value in xyz))
+
+
 class RobotView:
     """Persistent artists for one Matplotlib 3D axes.
 
@@ -1241,9 +1254,8 @@ class RobotView:
     """
 
     _GRID_LINES = 5
-    # World-space grid step.  With a fixed reference span, zooming in reveals
-    # fewer, larger cells instead of keeping the same screen-space grid.
-    _GRID_DIVISIONS = 8
+    # Labels stay centred on the origin, from -1500 to 1500 in 300 mm steps.
+    _TICK_LABELS = 11
 
     def __init__(
         self,
@@ -1305,11 +1317,11 @@ class RobotView:
             label=f"base platform (R={BASE_RADIUS_MM:g} mm)",
         )
 
-        # Numeric labels along the grid edges make zoom level readable.
+        # Numeric labels along the grid edges make the physical scale readable.
         self._tick_labels = {
             axis: [
                 ax.text(0.0, 0.0, 0.0, "", color=colour, fontsize=6)
-                for _ in range(self._GRID_LINES + 1)
+                for _ in range(self._TICK_LABELS)
             ]
             for axis, colour in (("x", "r"), ("y", "g"), ("z", "b"))
         }
@@ -1374,24 +1386,16 @@ class RobotView:
         )
 
     @staticmethod
-    def _grid_ticks(
-        lo: float, hi: float, count: int, grid_span: float | None = None
-    ) -> Tuple[float, ...]:
-        """Grid ticks, either viewport-normalised or at fixed world spacing."""
-        if grid_span is None:
-            ticks = {float(value) for value in np.linspace(lo, hi, count)}
-            if lo <= 0.0 <= hi:
-                ticks.add(0.0)
-            return tuple(sorted(ticks))
-        return _world_grid_ticks(lo, hi, grid_span, divisions=count - 1)
+    def _grid_ticks(lo: float, hi: float) -> Tuple[float, ...]:
+        """Fixed 300 mm world ticks, including zero when it is visible."""
+        return _world_grid_ticks(lo, hi)
 
     def _draw_grid(self, limits, grid_span: float | None = None) -> None:
         """Grid on the X=0, Y=0 and Z=0 planes, meeting at the robot base."""
         (xlo, xhi), (ylo, yhi), (zlo, zhi) = limits
-        count = self._GRID_DIVISIONS + 1 if grid_span is not None else self._GRID_LINES
-        xs = self._grid_ticks(xlo, xhi, count, grid_span)
-        ys = self._grid_ticks(ylo, yhi, count, grid_span)
-        zs = self._grid_ticks(zlo, zhi, count, grid_span)
+        xs = self._grid_ticks(xlo, xhi)
+        ys = self._grid_ticks(ylo, yhi)
+        zs = self._grid_ticks(zlo, zhi)
         x0 = 0.0 if xlo <= 0.0 <= xhi else xlo
         y0 = 0.0 if ylo <= 0.0 <= yhi else ylo
         z0 = 0.0 if zlo <= 0.0 <= zhi else zlo
@@ -1408,12 +1412,13 @@ class RobotView:
         self._grid.set_data_3d(*self._joined_arrays(segments))
 
     def _draw_axis_guides(self, limits, grid_span: float | None = None) -> None:
-        """Keep the coloured X/Y/Z guides a fixed world length while zooming."""
-        reference = (
-            grid_span if grid_span is not None
-            else max(min(hi - lo for lo, hi in limits), 1.0)
-        )
-        guide_length = reference * 0.35
+        """Keep the coloured X/Y/Z guides a fixed, 300 mm-rounded length."""
+        if grid_span is None:
+            guide_length = max(min(hi - lo for lo, hi in limits), 1.0) * 0.35
+        else:
+            guide_length = (
+                max(1, round(grid_span * 0.35 / GRID_STEP_MM)) * GRID_STEP_MM
+            )
 
         def endpoint_length(pair) -> float:
             _, high = pair
@@ -1440,7 +1445,7 @@ class RobotView:
                 (endpoint.x, endpoint.y, endpoint.z)[axis] * 1.04,
                 limits[axis],
             )
-            artist.set_position(tuple(coordinates))
+            _set_text_position_3d(artist, coordinates)
 
     def _draw_grid_tick_labels(self, limits, grid_span: float | None = None) -> None:
         """Refresh the numeric grid labels so zoom level is visible."""
@@ -1448,23 +1453,22 @@ class RobotView:
         x0 = 0.0 if xlo <= 0.0 <= xhi else xlo
         y0 = 0.0 if ylo <= 0.0 <= yhi else ylo
         z0 = 0.0 if zlo <= 0.0 <= zhi else zlo
-        count = self._GRID_DIVISIONS + 1 if grid_span is not None else 3
         capacity = len(self._tick_labels["x"])
 
         def labelled(ticks):
-            # Zoomed far out there are more world ticks than label artists;
-            # keep the ones nearest the arm origin, which stay most useful.
+            # Grid lines are always 300 mm apart; only the labels near the arm
+            # origin are shown when the view contains more ticks than artists.
             if len(ticks) <= capacity:
                 return ticks
             nearest = sorted(ticks, key=lambda value: (abs(value), value))[:capacity]
             return tuple(sorted(nearest))
 
         tick_sets = (
-            ("x", labelled(self._grid_ticks(xlo, xhi, count, grid_span)),
+            ("x", labelled(self._grid_ticks(xlo, xhi)),
              lambda value: (value, ylo, z0)),
-            ("y", labelled(self._grid_ticks(ylo, yhi, count, grid_span)),
+            ("y", labelled(self._grid_ticks(ylo, yhi)),
              lambda value: (xlo, value, z0)),
-            ("z", labelled(self._grid_ticks(zlo, zhi, count, grid_span)),
+            ("z", labelled(self._grid_ticks(zlo, zhi)),
              lambda value: (xlo, ylo, value)),
         )
         for axis, ticks, position in tick_sets:
@@ -1475,7 +1479,7 @@ class RobotView:
                     continue
                 value = ticks[index]
                 artist.set_text(f"{value:.0f}")
-                artist.set_position(position(value))
+                _set_text_position_3d(artist, position(value))
                 artist.set_visible(True)
 
     def draw(self, angles: JointAngles, target: CartesianPoint | None = None,
@@ -1484,7 +1488,8 @@ class RobotView:
         """Repaint the arm without recreating artists; return the plot points.
 
         ``grid_span`` is the unzoomed view span.  Pass it from a zooming GUI so
-        the grid and X/Y/Z guides keep fixed world spacing with the arm.
+        the X/Y/Z guides snap to a stable 300 mm length; the grid itself is
+        always a fixed 300 mm world scale.
         """
         plot_points = _plot_points_for_pose(angles, self.cfg, opening, target)
         limits = fixed_limits

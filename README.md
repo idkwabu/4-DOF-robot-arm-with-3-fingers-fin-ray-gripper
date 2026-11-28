@@ -129,9 +129,10 @@ All three Tkinter arm simulators (`Dum-E.py`, `movements/robot_arm_gui.py`, and
 `keyboard_control/keyboard_gui.py`) share the origin-centred view and zoom helpers in
 `view_limits.py`. Every view box is centred on `(0, 0, 0)`, so the arm origin is also the
 centre of all three grid planes and their common intersection. Mouse-wheel or
-`Zoom in`/`Zoom out`/`Fit view` controls keep that centre fixed. Grid spacing and
-axis-guide lengths stay fixed in millimetres, so zooming in spreads the grid apart
-and zooming out reveals more cells; the numeric labels still show real positions.
+`Zoom in`/`Zoom out`/`Fit view` controls keep that centre fixed. The grid uses a
+fixed 300 mm world scale (`0, 300, 600, 900, …` and their negatives), so zooming
+in shows fewer grid lines and zooming out reveals more; guide lengths snap to
+the same 300 mm scale and numeric labels show real millimetre positions.
 
 `Dum-E.py` also has a **Keyboard** mode. It uses `keyboard_control.py` as a library, so
 the main GUI and `Dum-E-2finger.py` get the exact same key map, clamped jogging, state
@@ -206,7 +207,7 @@ Dum-E.py     mind/mind.py          <- language layer
 | `mind/robot_dataset.jsonl` | 3990 training rows. |
 | `mind/robot_dataset_eval.jsonl` | 1716 holdout rows. |
 | `movements/robot_arm.py` | Forward/inverse kinematics, gripper, reach envelope. |
-| `view_limits.py` | Shared origin-anchored zoom and world-space grid-tick helpers for every Tkinter arm simulator. |
+| `view_limits.py` | Shared origin-anchored zoom and fixed 300 mm world-grid helper for every Tkinter arm simulator. |
 | `gui_widgets.py` | Shared Tk entry/spinbox/output widgets used by both desktop apps. |
 | `movements/robot_arm_gui.py` | Tkinter + Matplotlib control panel for the above. |
 | `movements/robot_arm_2finger_gui.py` | Alternate kinematics GUI with two symmetric fingers; reuses the same arm model and dimensions. |

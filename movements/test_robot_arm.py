@@ -269,7 +269,6 @@ class RobotArmFacadeTests(unittest.TestCase):
     def test_robot_view_draws_a_reusable_grid(self):
         captured = {}
         view = ra.RobotView.__new__(ra.RobotView)
-        view._GRID_LINES = 3
         view._grid = SimpleNamespace(
             set_data_3d=lambda *arrays: captured.setdefault("arrays", arrays)
         )
@@ -288,7 +287,6 @@ class RobotArmFacadeTests(unittest.TestCase):
     def test_robot_view_grid_planes_meet_at_the_origin(self):
         captured = {}
         view = ra.RobotView.__new__(ra.RobotView)
-        view._GRID_LINES = 3
         view._grid = SimpleNamespace(
             set_data_3d=lambda *arrays: captured.setdefault("arrays", arrays)
         )
@@ -348,10 +346,9 @@ class RobotArmFacadeTests(unittest.TestCase):
                 if coordinate != axis:
                     self.assertAlmostEqual(value, 0.0)
 
-    def test_robot_view_grid_tick_labels_follow_limits(self):
+    def test_robot_view_grid_tick_labels_use_the_300_mm_scale(self):
         log = []
         view = ra.RobotView.__new__(ra.RobotView)
-        view._GRID_LINES = 3
 
         class FakeText:
             def __init__(self, axis, index):
@@ -368,39 +365,44 @@ class RobotArmFacadeTests(unittest.TestCase):
                 log.append((self.axis, self.index, "visible", visible))
 
         view._tick_labels = {
-            axis: [FakeText(axis, index) for index in range(4)]
+            axis: [
+                FakeText(axis, index)
+                for index in range(ra.RobotView._TICK_LABELS)
+            ]
             for axis in ("x", "y", "z")
         }
 
-        ra.RobotView._draw_grid_tick_labels(view, ((-100.0, 100.0),) * 3)
-        first_texts = [entry[3] for entry in log if entry[2] == "text"]
+        ra.RobotView._draw_grid_tick_labels(view, ((-700.0, 700.0),) * 3)
+        first_texts = [
+            entry[3] for entry in log if entry[0] == "x" and entry[2] == "text"
+        ]
 
         log.clear()
-        ra.RobotView._draw_grid_tick_labels(view, ((-10.0, 10.0),) * 3)
-        zoomed_texts = [entry[3] for entry in log if entry[2] == "text"]
+        ra.RobotView._draw_grid_tick_labels(view, ((-100.0, 100.0),) * 3)
+        zoomed_texts = [
+            entry[3] for entry in log if entry[0] == "x" and entry[2] == "text"
+        ]
 
-        self.assertIn("-100", first_texts)
-        self.assertIn("100", first_texts)
-        self.assertIn("-10", zoomed_texts)
-        self.assertIn("10", zoomed_texts)
-        self.assertNotIn("-100", zoomed_texts)
+        self.assertEqual(first_texts, ["-600", "-300", "0", "300", "600"])
+        self.assertEqual(zoomed_texts, ["0"])
 
-    def test_fixed_grid_span_keeps_world_spacing_while_zooming(self):
-        base_ticks = ra.RobotView._grid_ticks(-200.0, 200.0, 9, 400.0)
-        zoomed_ticks = ra.RobotView._grid_ticks(-60.0, 60.0, 9, 400.0)
+    def test_grid_uses_a_fixed_300_mm_scale_while_zooming(self):
+        base_ticks = ra.RobotView._grid_ticks(-700.0, 700.0)
+        zoomed_ticks = ra.RobotView._grid_ticks(-350.0, 350.0)
+        close_ticks = ra.RobotView._grid_ticks(-150.0, 150.0)
 
         self.assertEqual(
-            base_ticks,
-            (-200.0, -150.0, -100.0, -50.0, 0.0, 50.0, 100.0, 150.0, 200.0),
+            base_ticks, (-600.0, -300.0, 0.0, 300.0, 600.0)
         )
-        self.assertEqual(zoomed_ticks, (-50.0, 0.0, 50.0))
+        self.assertEqual(zoomed_ticks, (-300.0, 0.0, 300.0))
+        self.assertEqual(close_ticks, (0.0,))
         self.assertTrue(all(
-            math.isclose(b - a, 50.0)
+            math.isclose(b - a, 300.0)
             for ticks in (base_ticks, zoomed_ticks)
             for a, b in zip(ticks, ticks[1:])
         ))
 
-    def test_fixed_grid_span_keeps_axis_guides_at_a_world_length(self):
+    def test_grid_span_rounds_axis_guides_to_300_mm(self):
         lines = []
         labels = []
         view = ra.RobotView.__new__(ra.RobotView)
@@ -417,15 +419,79 @@ class RobotArmFacadeTests(unittest.TestCase):
             for _ in range(3)
         )
 
-        ra.RobotView._draw_axis_guides(view, ((-200.0, 200.0),) * 3, 400.0)
-        ra.RobotView._draw_axis_guides(view, ((-1000.0, 1000.0),) * 3, 400.0)
-        ra.RobotView._draw_axis_guides(view, ((-60.0, 60.0),) * 3, 400.0)
+        ra.RobotView._draw_axis_guides(view, ((-200.0, 200.0),) * 3, 1806.0)
+        ra.RobotView._draw_axis_guides(view, ((-1000.0, 1000.0),) * 3, 1806.0)
+        ra.RobotView._draw_axis_guides(view, ((-60.0, 60.0),) * 3, 1806.0)
 
-        self.assertAlmostEqual(lines[0][0][1], 140.0)
-        self.assertAlmostEqual(lines[3][0][1], 140.0)
+        self.assertAlmostEqual(lines[0][0][1], 170.0)
+        self.assertAlmostEqual(lines[3][0][1], 600.0)
         self.assertAlmostEqual(lines[6][0][1], 51.0)
 
-    def test_fixed_grid_span_labels_the_world_ticks_nearest_the_origin(self):
+    def test_axis_labels_use_true_3d_positions(self):
+        labels = []
+
+        class FakeText3D:
+            def __init__(self, axis):
+                self.axis = axis
+
+            def set_position_3d(self, xyz):
+                labels.append((self.axis, tuple(xyz)))
+
+        view = ra.RobotView.__new__(ra.RobotView)
+        view._axis_guides = tuple(
+            SimpleNamespace(set_data_3d=lambda *arrays: None) for _ in range(3)
+        )
+        view._axis_labels = tuple(FakeText3D(axis) for axis in ("x", "y", "z"))
+
+        ra.RobotView._draw_axis_guides(view, ((-100.0, 100.0),) * 3)
+
+        positions = dict(labels)
+        self.assertEqual(set(positions), {"x", "y", "z"})
+        self.assertAlmostEqual(positions["x"][0], 72.8)
+        self.assertAlmostEqual(positions["y"][1], 72.8)
+        self.assertAlmostEqual(positions["z"][2], 72.8)
+        self.assertEqual(positions["z"][:2], (0.0, 0.0))
+
+    def test_grid_tick_labels_use_true_3d_positions(self):
+        positions = []
+
+        class FakeText3D:
+            def __init__(self, axis, index):
+                self.axis = axis
+                self.index = index
+
+            def set_text(self, text):
+                pass
+
+            def set_visible(self, visible):
+                pass
+
+            def set_position_3d(self, xyz):
+                positions.append((self.axis, tuple(xyz)))
+
+        view = ra.RobotView.__new__(ra.RobotView)
+        view._tick_labels = {
+            axis: [
+                FakeText3D(axis, index)
+                for index in range(ra.RobotView._TICK_LABELS)
+            ]
+            for axis in ("x", "y", "z")
+        }
+
+        ra.RobotView._draw_grid_tick_labels(view, ((-700.0, 700.0),) * 3)
+
+        z_positions = [xyz for axis, xyz in positions if axis == "z"]
+        self.assertEqual(len(z_positions), 5)
+        self.assertEqual(
+            [round(xyz[2], 6) for xyz in z_positions],
+            [-600.0, -300.0, 0.0, 300.0, 600.0],
+        )
+        self.assertTrue(all(
+            math.isclose(xyz[0], -700.0) and math.isclose(xyz[1], -700.0)
+            for xyz in z_positions
+        ))
+
+    def test_grid_labels_show_the_300_mm_scale_nearest_the_origin(self):
         log = []
         view = ra.RobotView.__new__(ra.RobotView)
 
@@ -444,13 +510,17 @@ class RobotArmFacadeTests(unittest.TestCase):
                 pass
 
         view._tick_labels = {
-            axis: [FakeText(axis, index) for index in range(4)]
+            axis: [FakeText(axis, index) for index in range(ra.RobotView._TICK_LABELS)]
             for axis in ("x", "y", "z")
         }
-        ra.RobotView._draw_grid_tick_labels(view, ((-1000.0, 1000.0),) * 3, 400.0)
+        ra.RobotView._draw_grid_tick_labels(view, ((-10000.0, 10000.0),) * 3, 400.0)
 
         texts = [text for axis, _, text in log if axis == "x"]
-        self.assertEqual(texts, ["-100", "-50", "0", "50"])
+        self.assertEqual(
+            texts,
+            ["-1500", "-1200", "-900", "-600", "-300", "0",
+             "300", "600", "900", "1200", "1500"],
+        )
 
 
 class RobotArmGuiTests(unittest.TestCase):

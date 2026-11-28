@@ -82,8 +82,9 @@ The 3D view uses one fixed workspace box computed at startup. The box is centred
 `(0, 0, 0)`, so the arm origin is the centre of all three grid planes and their common
 intersection. The grid, axis limits, base platform, and camera stay put while you jog;
 only the arm artists update. The mouse wheel or Zoom buttons change that box on demand.
-The grid spacing, numeric dimension labels, and X/Y/Z guides follow the new box, and the
-view stays still again until you zoom again. Zoom keeps the centre at the arm origin.
+The grid uses a fixed 300 mm world scale (`0, 300, 600, 900, …`), the numeric labels and
+X/Y/Z guides snap to that scale, and the view stays still again until you zoom again.
+Zoom keeps the centre at the arm origin.
 `Fit view` restores the original full-workspace box.
 
 The simulator intentionally starts from the remembered pose and does **not** write a
