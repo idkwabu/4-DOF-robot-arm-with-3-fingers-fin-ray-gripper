@@ -56,7 +56,7 @@ from typing import Any, Iterable, Optional
 
 import numpy as np
 
-from robot_contract import JOINT_LIMITS, normalize_gripper_value
+from robot_contract import JOINT_LIMITS, normalize_gripper_value, replace_with_retry
 
 BASE_DIR = Path(__file__).resolve().parent
 MIND_DIR = BASE_DIR / "mind"
@@ -174,14 +174,13 @@ MODEL_LOCK = threading.Lock()
 # =====================================================================
 
 def _write_json(path: Path, data: dict) -> None:
-    """Write via a sibling temp file and rename, so a crash or a full disk can
-    never leave a half-written robot_state.json behind."""
+    """Write via a sibling temp file, then retry the Windows-safe replace."""
     temp = path.with_name(path.name + ".tmp")
     with temp.open("w", encoding="utf-8") as fp:
         json.dump(data, fp, indent=2)
         fp.write("\n")
         fp.flush()
-    temp.replace(path)
+    replace_with_retry(temp, path)
 
 
 def _write_state_files(state: dict) -> None:
@@ -1396,6 +1395,61 @@ class DumEApp:
         combo.pack(side="left", fill="x", expand=True)
         setattr(owner, name, combo)
 
+    @staticmethod
+    def _grid_compact_field(parent, name: str, label: str, default: str,
+                            row: int, column: int, owner,
+                            limits: Optional[tuple[float, float]] = None,
+                            columnspan: int = 1) -> None:
+        """Place a target field with the same metrics as the joint fields."""
+        if limits is None:
+            field = _Field(parent, label, default, width=JOINT_ENTRY_WIDTH,
+                           pack=False, label_width=JOINT_LABEL_WIDTH,
+                           font=VALUE_FONT, expand=False)
+        else:
+            field = _SpinField(parent, label, default, limits)
+        top = UI_PAD_Y + JOINT_TOP_PAD if row == 0 else UI_PAD_Y
+        field.grid(row=row, column=column, columnspan=columnspan, sticky="w",
+                   padx=(0, UI_PAD_X), pady=(top, UI_PAD_Y))
+        setattr(owner, name, field)
+
+    @staticmethod
+    def _grid_compact_combo(parent, name: str, label: str, values, default: str,
+                            row: int, column: int, owner,
+                            columnspan: int = 1) -> None:
+        """Place a target combo with the same label/value metrics as joints."""
+        cell = ttk.Frame(parent)
+        cell.grid(row=row, column=column, columnspan=columnspan, sticky="w",
+                  padx=(0, UI_PAD_X), pady=(UI_PAD_Y, UI_PAD_Y))
+        ttk.Label(cell, text=label, width=JOINT_LABEL_WIDTH, anchor="w",
+                  font=VALUE_FONT).pack(side="left")
+        combo = ttk.Combobox(cell, values=values, width=JOINT_ENTRY_WIDTH,
+                             state="readonly", font=VALUE_FONT)
+        combo.set(default)
+        combo.pack(side="left")
+        setattr(owner, name, combo)
+
+    def _target_values(self, parent, prefix: str, j3_name: Optional[str] = None):
+        """Build the XYZ inputs as a compact grid matching ``_joint_values``."""
+        grid = ttk.Frame(parent)
+        for column in range(3):
+            grid.columnconfigure(column, weight=1, uniform="target")
+        j3_name = j3_name or f"{prefix}_tgt_j3"
+        self._grid_compact_field(grid, f"{prefix}_x", "X (mm)", "300.0", 0, 0, self)
+        self._grid_compact_field(grid, f"{prefix}_y", "Y (mm)", "120.0", 0, 1, self)
+        self._grid_compact_field(grid, f"{prefix}_z", "Z (mm)", "150.0", 0, 2, self)
+        self._grid_compact_combo(grid, j3_name, "J3 mode", JOINT3_CHOICES,
+                                 "auto", 1, 0, self)
+        self._grid_compact_combo(grid, f"{prefix}_mode", "J2 pose", ("up", "down"),
+                                 "up", 1, 1, self)
+        self._grid_compact_field(grid, f"{prefix}_open_t", "Grip 0..1", "1.0",
+                                 1, 2, self, (0.0, 1.0))
+        self._grid_compact_field(grid, f"{prefix}_roll_t", "J4 roll", "",
+                                 2, 0, self, JOINT_LIMITS["gripper_roll"])
+        ttk.Label(grid, text="blank = current roll", font=UI_FONT,
+                  anchor="w").grid(row=2, column=1, columnspan=2, sticky="w",
+                                   padx=(0, UI_PAD_X), pady=UI_PAD_Y)
+        return grid
+
     def _joint_values(self, parent, prefix: str, base="45.0", j1="30.0",
                       j2="-20.0", j3="-60.0", roll="0.0", opening="1.0",
                       j3_name=None, j4_name=None, open_name=None,
@@ -1506,19 +1560,9 @@ class DumEApp:
                                       padding=(6, PANEL_TOP_PAD))
         self._angles_row(self.viz_ang, "v")
 
-        self.viz_tgt = ttk.LabelFrame(tab, text="XYZ target grip point (world, mm)",
+        self.viz_tgt = ttk.LabelFrame(tab, text="XYZ target",
                                        padding=(6, PANEL_TOP_PAD))
-        self.viz_tgt.columnconfigure(0, weight=1)
-        self.viz_tgt.columnconfigure(1, weight=1)
-        self._grid_field(self.viz_tgt, "v_x", "x (mm)", "300.0", 0, 0, self)
-        self._grid_field(self.viz_tgt, "v_y", "y (mm)", "120.0", 0, 1, self)
-        self._grid_field(self.viz_tgt, "v_z", "z (mm)", "150.0", 1, 0, self)
-        self._grid_combo(self.viz_tgt, "v_tgt_j3", "Joint 3", JOINT3_CHOICES,
-                         "auto", 1, 1, self)
-        self._grid_field(self.viz_tgt, "v_open_t", "Opening 0..1", "1.0", 2, 0, self)
-        self._grid_field(self.viz_tgt, "v_roll_t", "J4 wrist roll", "", 2, 1, self)
-        self._grid_combo(self.viz_tgt, "v_mode", "Joint 2 pose", ("up", "down"),
-                         "up", 3, 0, self)
+        self._target_values(self.viz_tgt, "v").pack(fill="x")
 
         # -- button rows, one per mode
         self.cmd_buttons = ttk.Frame(button_host)

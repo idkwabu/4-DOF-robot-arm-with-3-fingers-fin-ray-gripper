@@ -180,6 +180,31 @@ class DumERuntimeTests(unittest.TestCase):
         )
         app.viz_buttons.pack.assert_called_once_with(side="left")
 
+    def test_target_mode_keeps_xyz_field_contract(self):
+        class Field:
+            def __init__(self, value):
+                self.value = value
+
+            def get(self):
+                return self.value
+
+        app = dume.DumEApp.__new__(dume.DumEApp)
+        app.viz_mode = type("Mode", (), {"get": lambda self: "target"})()
+        app.cfg = dume.CONFIG
+        for name, value in {
+            "v_x": "300", "v_y": "120", "v_z": "150",
+            "v_tgt_j3": "auto", "v_open_t": "0.5",
+            "v_roll_t": "", "v_mode": "up",
+        }.items():
+            setattr(app, name, Field(value))
+        app._angles = dume.JointAngles(45.0, 30.0, -20.0, -60.0, 42.0)
+
+        angles, target, opening = dume.DumEApp._resolve_viz_pose(app)
+
+        self.assertEqual((target.x, target.y, target.z), (300.0, 120.0, 150.0))
+        self.assertEqual(opening, 0.5)
+        self.assertEqual(angles.joint4, 42.0)
+
     def test_joint_limit_error_reports_only_the_invalid_joint_range(self):
         app = dume.DumEApp.__new__(dume.DumEApp)
         app.cfg = dume.CONFIG

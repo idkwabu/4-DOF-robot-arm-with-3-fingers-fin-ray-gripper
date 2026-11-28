@@ -1,6 +1,9 @@
 """Shared physical joint ranges used by the brain, GUIs, kinematics, and bridges."""
 
 import math
+import os
+import time
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping
 
@@ -38,3 +41,38 @@ def normalize_gripper_value(value: Any) -> float | None:
     if GRIPPER_RANGE[0] <= number <= GRIPPER_RANGE[1]:
         return number
     return None
+
+
+def replace_with_retry(
+    temp: Path, path: Path, attempts: int = 8, delay: float = 0.025
+) -> None:
+    """Replace ``path`` with ``temp``, tolerating brief Windows file locks.
+
+    Readers such as the MATLAB follower and the servo bridge open
+    ``robot_state.json`` repeatedly.  On Windows that can briefly prevent an
+    atomic rename.  Rename first; if it stays locked, fall back to writing the
+    bytes in place.  A final failure raises with a clear, actionable message.
+    """
+    last_error: OSError | None = None
+    for _ in range(attempts):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError as error:
+            last_error = error
+            time.sleep(delay)
+
+    data = temp.read_bytes()
+    for _ in range(attempts):
+        try:
+            with path.open("wb") as handle:
+                handle.write(data)
+            temp.unlink(missing_ok=True)
+            return
+        except PermissionError as error:
+            last_error = error
+            time.sleep(delay)
+
+    raise RuntimeError(
+        f"Could not update {path}: the file is locked or inaccessible ({last_error})."
+    ) from last_error

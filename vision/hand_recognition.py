@@ -38,7 +38,11 @@ for candidate in (REPO_ROOT, REPO_ROOT / "movements"):
         sys.path.insert(0, str(candidate))
 
 import robot_arm as arm_kinematics  # noqa: E402
-from robot_contract import JOINT_LIMITS, normalize_gripper_value  # noqa: E402
+from robot_contract import (  # noqa: E402
+    JOINT_LIMITS,
+    normalize_gripper_value,
+    replace_with_retry,
+)
 
 JOINTS: Tuple[str, ...] = (
     "base",
@@ -484,31 +488,6 @@ def _json_number(value: float) -> float:
     return round(float(value), 6)
 
 
-def _replace_state_file(temp: Path, path: Path, attempts: int = 8) -> None:
-    """Replace ``path`` with ``temp``, tolerating brief Windows file locks."""
-    last_error: Optional[OSError] = None
-    for _ in range(attempts):
-        try:
-            os.replace(temp, path)
-            return
-        except PermissionError as error:
-            last_error = error
-            time.sleep(0.025)
-    data = temp.read_bytes()
-    for _ in range(attempts):
-        try:
-            with path.open("wb") as handle:
-                handle.write(data)
-            temp.unlink(missing_ok=True)
-            return
-        except PermissionError as error:
-            last_error = error
-            time.sleep(0.025)
-    raise RuntimeError(
-        f"Could not update {path}: the file is locked or inaccessible ({last_error})."
-    ) from last_error
-
-
 def write_state_files(state: Dict[str, float], primary: Path, mirror: Optional[Path]) -> None:
     """Atomically write the pose to the primary and optional mirror files."""
     payload = {joint: _json_number(state[joint]) for joint in JOINTS}
@@ -523,7 +502,7 @@ def write_state_files(state: Dict[str, float], primary: Path, mirror: Optional[P
             with temp.open("w", encoding="utf-8") as handle:
                 json.dump(payload, handle, indent=2)
                 handle.write("\n")
-            _replace_state_file(temp, path)
+            replace_with_retry(temp, path)
         finally:
             temp.unlink(missing_ok=True)
 

@@ -313,6 +313,31 @@ class RobotArmGuiTests(unittest.TestCase):
         app.v_roll_ang.var.set.assert_called_once_with("0.000")
         app._draw.assert_called_once_with(angles, target, 0.5)
 
+    def test_target_mode_keeps_xyz_field_contract(self):
+        class Field:
+            def __init__(self, value):
+                self.value = value
+
+            def get(self):
+                return self.value
+
+        app = RobotArmApp.__new__(RobotArmApp)
+        app.cfg = ra.DEFAULT_CONFIG
+        app.viz_mode = type("Mode", (), {"get": lambda self: "target"})()
+        for name, value in {
+            "v_x": "300", "v_y": "120", "v_z": "150",
+            "v_j3": "auto", "v_open_t": "0.5",
+            "v_roll_t": "", "v_mode": "up",
+        }.items():
+            setattr(app, name, Field(value))
+        app._current_angles = ra.JointAngles(10.0, 20.0, 30.0, -40.0, 77.0)
+
+        angles, target, opening = RobotArmApp._resolve_viz_pose(app)
+
+        self.assertEqual((target.x, target.y, target.z), (300.0, 120.0, 150.0))
+        self.assertEqual(opening, 0.5)
+        self.assertEqual(angles.joint4, 77.0)
+
     def test_anim_step_jumps_to_the_frame_due_at_elapsed_time(self):
         frames = tuple(range(6))
         delays = []
