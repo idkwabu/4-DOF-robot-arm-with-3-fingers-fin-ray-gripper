@@ -40,6 +40,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from robot_contract import JOINT_LIMITS
+from view_limits import grid_ticks as _world_grid_ticks
 
 # =====================================================================
 # 2. ROBOT CONFIGURATION  (the single place robot dimensions live)
@@ -140,6 +141,20 @@ class RobotConfig:
     joint_limits: Dict[str, Tuple[float, float]] = field(
         default_factory=lambda: {k: v for k, v in JOINT_LIMITS.items()}
     )
+
+    # Legacy Dum-E names, kept as read-only aliases so callers written against
+    # the original single-file app can share this config object unchanged.
+    @property
+    def finger_count(self) -> int:
+        return self.gripper_fingers
+
+    @property
+    def finger_spread(self) -> float:
+        return self.finger_opening_deg
+
+    @property
+    def finger_curl(self) -> float:
+        return self.finger_curl_deg
 
 
 DEFAULT_CONFIG: RobotConfig = RobotConfig()
@@ -568,6 +583,27 @@ def finger_tips(
     ).fingertips
 
 
+def tool_reach(config: RobotConfig, opening: float | None = None) -> float:
+    """Rigid reach from the wrist joint to the grip point (L3 + grip depth)."""
+    _, _, l_g, _ = _gripper_pose_params(config, opening)
+    return config.l3 + l_g
+
+
+def forearm_for_joint3(
+    joint3: float, config: RobotConfig, opening: float | None = None
+) -> Tuple[float, float]:
+    """Effective forearm length and direction for ``joint3`` (radians in).
+
+    ``L2 + (L3 + grip_depth) * e^(i*joint3)`` collapses the arm to a plain
+    two-link problem.  Returns ``(m, delta)``; this is the shared version of
+    the helper the original single-file Dum-E used during IK searches.
+    """
+    tool = tool_reach(config, opening)
+    real = config.l2 + tool * math.cos(joint3)
+    imag = tool * math.sin(joint3)
+    return math.hypot(real, imag), math.atan2(imag, real)
+
+
 def _reach_bounds_with_joint3(config: RobotConfig, joint3: float, opening: float | None = None) -> Tuple[float, float]:
     """Geometric reach bounds for the GRIP POINT with a given joint3 angle.
 
@@ -575,12 +611,7 @@ def _reach_bounds_with_joint3(config: RobotConfig, joint3: float, opening: float
     longer changes the result: the grip depth is a constant, so there is one
     envelope per joint3 rather than a family of them.
     """
-    spread, _, l_g, _ = _gripper_pose_params(config, opening)
-    # Effective forearm: L2 + (L3 + l_g) * e^(i*joint3)
-    phi3 = joint3
-    real = config.l2 + (config.l3 + l_g) * math.cos(phi3)
-    imag = (config.l3 + l_g) * math.sin(phi3)
-    m = math.hypot(real, imag)
+    m, _ = forearm_for_joint3(joint3, config, opening)
     return abs(config.l1 - m), config.l1 + m
 
 
@@ -1210,10 +1241,20 @@ class RobotView:
     """
 
     _GRID_LINES = 5
+    # World-space grid step.  With a fixed reference span, zooming in reveals
+    # fewer, larger cells instead of keeping the same screen-space grid.
+    _GRID_DIVISIONS = 8
 
-    def __init__(self, ax, config: RobotConfig = DEFAULT_CONFIG) -> None:
+    def __init__(
+        self,
+        ax,
+        config: RobotConfig = DEFAULT_CONFIG,
+        grid_span: float | None = None,
+    ) -> None:
         self.ax = ax
         self.cfg = config
+        self.grid_span = grid_span
+        self._grid_span = None
         self._limits = None
         self._build()
 
@@ -1221,17 +1262,26 @@ class RobotView:
         ax = self.ax
         ax.clear()
 
+        def line(**kwargs):
+            artists = ax.plot([], [], [], **kwargs)
+            try:
+                return artists[0]
+            except (TypeError, IndexError, KeyError):
+                # unittest.Mock (and other stand-ins) is not subscriptable.
+                return artists
+
         m, _ = _grip_parameters(self.cfg, self.cfg.gripper_opening)
         axis_len = (self.cfg.l1 + m) * 0.5
-        for endpoint, colour, label in (
-            (CartesianPoint(axis_len, 0.0, 0.0), "r", "X"),
-            (CartesianPoint(0.0, axis_len, 0.0), "g", "Y"),
-            (CartesianPoint(0.0, 0.0, axis_len), "b", "Z"),
-        ):
-            ax.plot([0, endpoint.x], [0, endpoint.y], [0, endpoint.z],
-                    color=colour, linewidth=1.2)
-            ax.text(endpoint.x * 1.08, endpoint.y * 1.08, endpoint.z * 1.08,
-                    label, color=colour, fontsize=10)
+
+        # The X/Y/Z lines and labels are scale guides, not physical geometry.
+        # They are reusable artists refreshed from the current axis limits.
+        self._axis_guides = tuple(
+            line(color=colour, linewidth=1.2) for colour in ("r", "g", "b")
+        )
+        self._axis_labels = tuple(
+            ax.text(0.0, 0.0, 0.0, label, color=colour, fontsize=10)
+            for label, colour in (("X", "r"), ("Y", "g"), ("Z", "b"))
+        )
 
         # Origin marker, the fixed L0 column and the visual-only post below it.
         ax.plot([0], [0], [0], linestyle="None", marker="o",
@@ -1255,13 +1305,14 @@ class RobotView:
             label=f"base platform (R={BASE_RADIUS_MM:g} mm)",
         )
 
-        def line(**kwargs):
-            artists = ax.plot([], [], [], **kwargs)
-            try:
-                return artists[0]
-            except (TypeError, IndexError, KeyError):
-                # unittest.Mock (and other stand-ins) is not subscriptable.
-                return artists
+        # Numeric labels along the grid edges make zoom level readable.
+        self._tick_labels = {
+            axis: [
+                ax.text(0.0, 0.0, 0.0, "", color=colour, fontsize=6)
+                for _ in range(self._GRID_LINES + 1)
+            ]
+            for axis, colour in (("x", "r"), ("y", "g"), ("z", "b"))
+        }
 
         self._grid = line(color="gray", linewidth=0.6, alpha=0.35)
         self._chain = line(color="k", linewidth=4)
@@ -1323,19 +1374,24 @@ class RobotView:
         )
 
     @staticmethod
-    def _grid_ticks(lo: float, hi: float, count: int) -> Tuple[float, ...]:
-        """Evenly spaced ticks with zero added, so the grid crosses the base."""
-        ticks = {float(value) for value in np.linspace(lo, hi, count)}
-        if lo <= 0.0 <= hi:
-            ticks.add(0.0)
-        return tuple(sorted(ticks))
+    def _grid_ticks(
+        lo: float, hi: float, count: int, grid_span: float | None = None
+    ) -> Tuple[float, ...]:
+        """Grid ticks, either viewport-normalised or at fixed world spacing."""
+        if grid_span is None:
+            ticks = {float(value) for value in np.linspace(lo, hi, count)}
+            if lo <= 0.0 <= hi:
+                ticks.add(0.0)
+            return tuple(sorted(ticks))
+        return _world_grid_ticks(lo, hi, grid_span, divisions=count - 1)
 
-    def _draw_grid(self, limits) -> None:
+    def _draw_grid(self, limits, grid_span: float | None = None) -> None:
         """Grid on the X=0, Y=0 and Z=0 planes, meeting at the robot base."""
         (xlo, xhi), (ylo, yhi), (zlo, zhi) = limits
-        xs = self._grid_ticks(xlo, xhi, self._GRID_LINES)
-        ys = self._grid_ticks(ylo, yhi, self._GRID_LINES)
-        zs = self._grid_ticks(zlo, zhi, self._GRID_LINES)
+        count = self._GRID_DIVISIONS + 1 if grid_span is not None else self._GRID_LINES
+        xs = self._grid_ticks(xlo, xhi, count, grid_span)
+        ys = self._grid_ticks(ylo, yhi, count, grid_span)
+        zs = self._grid_ticks(zlo, zhi, count, grid_span)
         x0 = 0.0 if xlo <= 0.0 <= xhi else xlo
         y0 = 0.0 if ylo <= 0.0 <= yhi else ylo
         z0 = 0.0 if zlo <= 0.0 <= zhi else zlo
@@ -1351,17 +1407,100 @@ class RobotView:
             segments.append((CartesianPoint(x0, ylo, z), CartesianPoint(x0, yhi, z)))
         self._grid.set_data_3d(*self._joined_arrays(segments))
 
+    def _draw_axis_guides(self, limits, grid_span: float | None = None) -> None:
+        """Keep the coloured X/Y/Z guides a fixed world length while zooming."""
+        reference = (
+            grid_span if grid_span is not None
+            else max(min(hi - lo for lo, hi in limits), 1.0)
+        )
+        guide_length = reference * 0.35
+
+        def endpoint_length(pair) -> float:
+            _, high = pair
+            return guide_length if high > guide_length else high * 0.85
+
+        endpoints = (
+            CartesianPoint(endpoint_length(limits[0]), 0.0, 0.0),
+            CartesianPoint(0.0, endpoint_length(limits[1]), 0.0),
+            CartesianPoint(0.0, 0.0, endpoint_length(limits[2])),
+        )
+        for artist, endpoint in zip(self._axis_guides, endpoints):
+            artist.set_data_3d(
+                [0.0, endpoint.x], [0.0, endpoint.y], [0.0, endpoint.z]
+            )
+
+        def inside(value: float, pair, margin_fraction: float = 0.03) -> float:
+            low, high = pair
+            margin = (high - low) * margin_fraction
+            return min(max(value, low + margin), high - margin)
+
+        for axis, (artist, endpoint) in enumerate(zip(self._axis_labels, endpoints)):
+            coordinates = [0.0, 0.0, 0.0]
+            coordinates[axis] = inside(
+                (endpoint.x, endpoint.y, endpoint.z)[axis] * 1.04,
+                limits[axis],
+            )
+            artist.set_position(tuple(coordinates))
+
+    def _draw_grid_tick_labels(self, limits, grid_span: float | None = None) -> None:
+        """Refresh the numeric grid labels so zoom level is visible."""
+        (xlo, xhi), (ylo, yhi), (zlo, zhi) = limits
+        x0 = 0.0 if xlo <= 0.0 <= xhi else xlo
+        y0 = 0.0 if ylo <= 0.0 <= yhi else ylo
+        z0 = 0.0 if zlo <= 0.0 <= zhi else zlo
+        count = self._GRID_DIVISIONS + 1 if grid_span is not None else 3
+        capacity = len(self._tick_labels["x"])
+
+        def labelled(ticks):
+            # Zoomed far out there are more world ticks than label artists;
+            # keep the ones nearest the arm origin, which stay most useful.
+            if len(ticks) <= capacity:
+                return ticks
+            nearest = sorted(ticks, key=lambda value: (abs(value), value))[:capacity]
+            return tuple(sorted(nearest))
+
+        tick_sets = (
+            ("x", labelled(self._grid_ticks(xlo, xhi, count, grid_span)),
+             lambda value: (value, ylo, z0)),
+            ("y", labelled(self._grid_ticks(ylo, yhi, count, grid_span)),
+             lambda value: (xlo, value, z0)),
+            ("z", labelled(self._grid_ticks(zlo, zhi, count, grid_span)),
+             lambda value: (xlo, ylo, value)),
+        )
+        for axis, ticks, position in tick_sets:
+            artists = self._tick_labels[axis]
+            for index, artist in enumerate(artists):
+                if index >= len(ticks):
+                    artist.set_visible(False)
+                    continue
+                value = ticks[index]
+                artist.set_text(f"{value:.0f}")
+                artist.set_position(position(value))
+                artist.set_visible(True)
+
     def draw(self, angles: JointAngles, target: CartesianPoint | None = None,
-             opening: float | None = None, fixed_limits=None) -> list:
-        """Repaint the arm without recreating artists; return the plot points."""
+             opening: float | None = None, fixed_limits=None,
+             grid_span: float | None = None) -> list:
+        """Repaint the arm without recreating artists; return the plot points.
+
+        ``grid_span`` is the unzoomed view span.  Pass it from a zooming GUI so
+        the grid and X/Y/Z guides keep fixed world spacing with the arm.
+        """
         plot_points = _plot_points_for_pose(angles, self.cfg, opening, target)
         limits = fixed_limits
         if limits is None:
             limits = animation_limits((angles,), self.cfg, opening, target)
-        if limits != self._limits:
+        reference_span = (
+            grid_span if grid_span is not None
+            else getattr(self, "grid_span", None)
+        )
+        if limits != self._limits or reference_span != self._grid_span:
             _apply_limits(self.ax, limits)
             self._limits = limits
-            self._draw_grid(limits)
+            self._grid_span = reference_span
+            self._draw_grid(limits, reference_span)
+            self._draw_axis_guides(limits, reference_span)
+            self._draw_grid_tick_labels(limits, reference_span)
 
         a_rad = JointAngles(
             _to_rad(angles.theta_base), _to_rad(angles.joint1),
@@ -1415,12 +1554,15 @@ def draw_robot(
     target: CartesianPoint | None = None,
     opening: float | None = None,
     fixed_limits=None,
+    grid_span: float | None = None,
 ) -> list:
     """Draw the arm, fingers, palm and optional target onto an existing
     3D ``Axes`` (degrees in).  Shared by the CLI and the tkinter GUI so both
     render identically. Returns the key ``plot_points`` used for auto limits.
     """
-    return RobotView(ax, config).draw(angles, target, opening, fixed_limits)
+    return RobotView(ax, config, grid_span=grid_span).draw(
+        angles, target, opening, fixed_limits
+    )
 
 
 def _new_3d_axes(figsize=(8, 7)):

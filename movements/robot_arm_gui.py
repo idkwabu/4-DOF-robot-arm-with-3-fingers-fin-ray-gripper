@@ -31,8 +31,31 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Optional
 
-import robot_arm as ra
+import robot_arm as ra  # also puts the repository root on sys.path
+from gui_widgets import (
+    JOINT_ENTRY_WIDTH,
+    JOINT_LABEL_WIDTH,
+    UI_FONT,
+    UI_PAD_X,
+    UI_PAD_Y,
+    VALUE_FONT,
+    _Field,
+    _Output,
+    _SpinField,
+    _opt_opening,
+    _req_float,
+    _same_opening,
+    _same_pose,
+)
 from robot_contract import replace_with_retry
+from view_limits import (
+    ZOOM_IN_FACTOR,
+    ZOOM_OUT_FACTOR,
+    origin_centered_limits,
+    span,
+    zoom_limits,
+    zoom_within_bounds,
+)
 
 import matplotlib
 
@@ -59,14 +82,6 @@ DEFAULT_CFG = ra.RobotConfig()
 VIZ_ANIM_FRAMES = ra.VIZ_ANIM_FRAMES
 VIZ_ANIM_FRAME_MS = ra.VIZ_ANIM_FRAME_MS
 JOINT3_CHOICES = ("auto", "down") + tuple(str(v) for v in range(-60, 151, 5))
-
-# Compact, consistent widget metrics shared by the editable joint panels.
-UI_FONT = ("Segoe UI", 9)
-VALUE_FONT = ("Consolas", 9)
-JOINT_LABEL_WIDTH = 10
-JOINT_ENTRY_WIDTH = 8
-UI_PAD_X = 8
-UI_PAD_Y = 4
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 MIND_STATE_FILE = BASE_DIR / "mind" / "robot_state.json"
@@ -95,100 +110,6 @@ def _persist_pose(angles: ra.JointAngles, opening: Optional[float],
     }
     _write_state(MIND_STATE_FILE, state)
     _write_state(ROOT_STATE_FILE, state)
-
-
-def _same_pose(a: ra.JointAngles, b: ra.JointAngles, tol: float = 1e-3) -> bool:
-    """True when two poses are (numerically) the same joint position."""
-    return all(
-        abs(getattr(a, f) - getattr(b, f)) <= tol
-        for f in ("theta_base", "joint1", "joint2", "joint3", "gripper_roll")
-    )
-
-
-def _same_opening(a: float | None, b: float | None, tol: float = 1e-6) -> bool:
-    """True when two grip openings are (numerically) equal (None == None)."""
-    if a is None or b is None:
-        return a is b
-    return abs(a - b) <= tol
-
-
-class _Output(ttk.Frame):
-    """A scrollable, read-only text area for a tab's results."""
-
-    def __init__(self, parent, height: int = 11) -> None:
-        super().__init__(parent)
-        self.text = tk.Text(
-            self, height=height, state="disabled", wrap="word", font=("Consolas", 10)
-        )
-        scroll = ttk.Scrollbar(self, command=self.text.yview)
-        self.text.configure(yscrollcommand=scroll.set)
-        self.text.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
-
-    def show(self, message: str) -> None:
-        self.text.configure(state="normal")
-        self.text.delete("1.0", "end")
-        self.text.insert("1.0", message.rstrip() + "\n")
-        self.text.configure(state="disabled")
-
-
-class _Field(ttk.Frame):
-    """A labelled number entry (only the opening field may be left blank)."""
-
-    def __init__(self, parent, label: str, default: str, width: int = 10,
-                 pack: bool = True, label_width: int = 18,
-                 font: Optional[tuple] = None, expand: bool = True) -> None:
-        super().__init__(parent)
-        self.var = tk.StringVar(value=default)
-        ttk.Label(self, text=label, width=label_width, anchor="w",
-                  font=font or UI_FONT).pack(side="left", padx=(0, 4))
-        self.entry = ttk.Entry(self, textvariable=self.var, width=width,
-                               font=font or UI_FONT)
-        self.entry.pack(side="left", fill="x", expand=expand)
-        if pack:
-            self.pack(fill="x", pady=2)
-
-    def get(self) -> str:
-        return self.var.get().strip()
-
-
-class _SpinField(_Field):
-    """A compact labelled spinbox constrained to a joint's configured range."""
-
-    def __init__(self, parent, label: str, default: str,
-                 limits: tuple[float, float], width: int = JOINT_ENTRY_WIDTH,
-                 label_width: int = JOINT_LABEL_WIDTH) -> None:
-        super().__init__(parent, label, default, width=width, pack=False,
-                         label_width=label_width, font=VALUE_FONT, expand=False)
-        self.entry.destroy()
-        low, high = limits
-        increment = 0.05 if high <= 1.0 else 1.0
-        self.entry = ttk.Spinbox(
-            self, from_=low, to=high, increment=increment,
-            textvariable=self.var, width=width, font=VALUE_FONT,
-        )
-        self.entry.pack(side="left")
-
-
-def _req_float(field: _Field, name: str) -> float:
-    raw = field.get()
-    try:
-        value = float(raw)
-    except ValueError as exc:
-        raise ValueError(f"Invalid {name}: {raw!r} is not a number.") from exc
-    if not math.isfinite(value):
-        raise ValueError(f"Invalid {name}: {raw!r} is not finite.")
-    return value
-
-
-def _opt_opening(field: _Field) -> Optional[float]:
-    raw = field.get()
-    if raw == "":
-        return None  # use the config default
-    value = _req_float(field, "opening")
-    if not 0.0 <= value <= 1.0:
-        raise ValueError(f"Invalid opening: must be in [0, 1]; got {value!r}.")
-    return value
 
 
 class RobotArmApp:
@@ -229,6 +150,12 @@ class RobotArmApp:
         self._anim_target = None
         self._anim_opening = None
         self._anim_stop_requested = False
+
+        # Persistent zoom state for the visualization canvas.
+        self.view_limits = None
+        self.base_view_limits = None
+        self.zoom_factor = 1.0
+        self._anim_base_limits = None
 
     # ------------------------------------------------------------------
     # Compact field placement shared by every tab
@@ -595,6 +522,18 @@ class RobotArmApp:
         ).pack(side="left", padx=(0, 6))
         buttons = ttk.Frame(header)
         buttons.pack(side="right")
+        ttk.Button(
+            buttons, text="Zoom in", command=lambda: self._zoom(ZOOM_IN_FACTOR)
+        ).pack(side="left", padx=2)
+        ttk.Button(
+            buttons, text="Zoom out", command=lambda: self._zoom(ZOOM_OUT_FACTOR)
+        ).pack(side="left", padx=2)
+        ttk.Button(buttons, text="Fit view", command=self._fit_view).pack(
+            side="left", padx=2
+        )
+        ttk.Separator(buttons, orient="vertical").pack(
+            side="left", fill="y", padx=2
+        )
         self.viz_plot_btn = ttk.Button(buttons, text="Plot", command=self._do_viz_plot)
         self.viz_plot_btn.pack(side="left", padx=2)
         ttk.Button(buttons, text="Clear", command=self._viz_clear).pack(side="left", padx=2)
@@ -633,7 +572,15 @@ class RobotArmApp:
                                      bottom=0.03, top=0.97)
         self.viz_view = ra.RobotView(self.viz_ax, self.cfg)
         self.canvas = FigureCanvasTkAgg(self.viz_fig, master=container)
-        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        canvas_widget = self.canvas.get_tk_widget()
+        canvas_widget.pack(fill="both", expand=True)
+        canvas_widget.bind("<MouseWheel>", self._on_mouse_wheel)
+        canvas_widget.bind(
+            "<Button-4>", lambda event: self._zoom(ZOOM_IN_FACTOR)
+        )
+        canvas_widget.bind(
+            "<Button-5>", lambda event: self._zoom(ZOOM_OUT_FACTOR)
+        )
         toolbar = NavigationToolbar2Tk(self.canvas, container)
         toolbar.update()
         self.canvas.draw_idle()
@@ -646,6 +593,73 @@ class RobotArmApp:
         else:
             self.viz_ang.pack_forget()
             self.viz_tgt.pack(fill="x", pady=(4, 0))
+
+    def _limits_for_pose(self, angles, target=None, opening=None):
+        """Compute the unzoomed, origin-centred view box for one pose."""
+        op = self.cfg.gripper_opening if opening is None else opening
+        return origin_centered_limits(
+            ra.animation_limits((angles,), self.cfg, op, target)
+        )
+
+    def _grid_span(self):
+        """Unzoomed view span that fixes grid spacing and guide lengths."""
+        base = (
+            getattr(self, "_anim_base_limits", None)
+            or getattr(self, "base_view_limits", None)
+        )
+        return span(base) if base else None
+
+    def _ensure_view_limits(self, angles=None, target=None, opening=None):
+        """Create the persistent view box on first draw, preserving zoom."""
+        if self.view_limits is None:
+            pose = angles or getattr(self, "_current_angles", None) or ra.HOME_ANGLES
+            base = self._limits_for_pose(pose, target, opening)
+            self.base_view_limits = base
+            self.view_limits = zoom_limits(base, self.zoom_factor)
+        return self.view_limits
+
+    def _redraw_current_pose(self) -> None:
+        """Apply a new zoom immediately without waiting for the next command."""
+        canvas = getattr(self, "canvas", None)
+        if canvas is not None:
+            canvas.draw_idle()
+        angles = getattr(self, "_current_angles", None)
+        if angles is None:
+            return
+        self._draw(
+            angles,
+            getattr(self, "_current_target", None),
+            getattr(self, "_current_opening", None),
+        )
+
+    def _on_mouse_wheel(self, event: tk.Event) -> None:
+        if event.delta > 0:
+            self._zoom(ZOOM_IN_FACTOR)
+        elif event.delta < 0:
+            self._zoom(ZOOM_OUT_FACTOR)
+
+    def _zoom(self, factor: float) -> None:
+        """Zoom the view about the arm origin, so the grid planes stay aligned."""
+        self._ensure_view_limits()
+        candidate = zoom_within_bounds(
+            self.view_limits, self.base_view_limits, factor
+        )
+        if candidate is None:
+            return
+        self.view_limits = candidate
+        self.zoom_factor *= factor
+        if getattr(self, "_anim_base_limits", None) is not None:
+            self._anim_limits = zoom_limits(self._anim_base_limits, self.zoom_factor)
+        self._redraw_current_pose()
+
+    def _fit_view(self) -> None:
+        """Restore the unzoomed view box."""
+        self._ensure_view_limits()
+        self.zoom_factor = 1.0
+        self.view_limits = self.base_view_limits
+        if getattr(self, "_anim_base_limits", None) is not None:
+            self._anim_limits = self._anim_base_limits
+        self._redraw_current_pose()
 
     def _resolve_viz_pose(self):
         """Turn the Visualization panels into (angles, target, opening).
@@ -701,12 +715,17 @@ class RobotArmApp:
 
     def _draw(self, angles: ra.JointAngles, target=None, opening=None,
               fixed_limits=None) -> None:
+        if fixed_limits is None:
+            fixed_limits = self._ensure_view_limits(angles, target, opening)
+        grid_span = self._grid_span()
         view = getattr(self, "viz_view", None)
         if view is not None:
-            view.draw(angles, target, opening, fixed_limits)
+            view.draw(angles, target, opening, fixed_limits, grid_span)
         else:
-            ra.draw_robot(self.viz_ax, angles, self.cfg, target, opening,
-                          fixed_limits=fixed_limits)
+            ra.draw_robot(
+                self.viz_ax, angles, self.cfg, target, opening,
+                fixed_limits=fixed_limits, grid_span=grid_span,
+            )
         self.canvas.draw_idle()
         self._current_angles = angles
         self._current_target = target
@@ -742,9 +761,15 @@ class RobotArmApp:
         self._anim_openings = ra.interpolate_opening(
             from_opening, target_opening, len(self._anim_frames)
         )
-        self._anim_limits = ra.animation_limits(
-            self._anim_frames, self.cfg, self._anim_openings, target
+        self._anim_base_limits = origin_centered_limits(
+            ra.animation_limits(
+                self._anim_frames, self.cfg, self._anim_openings, target
+            )
         )
+        self._anim_limits = zoom_limits(self._anim_base_limits, self.zoom_factor)
+        if self.view_limits is None:
+            self.base_view_limits = self._anim_base_limits
+            self.view_limits = self._anim_limits
         self._anim_idx = 0
         self._anim_target = target
         self._anim_opening = target_opening
@@ -821,6 +846,9 @@ class RobotArmApp:
             canvas.draw_idle()
         self.viz_anim_btn.configure(text="Animate")
         self.viz_plot_btn.configure(state="normal")
+        if getattr(self, "_anim_base_limits", None) is not None:
+            self.base_view_limits = self._anim_base_limits
+            self.view_limits = self._anim_limits
 
     def _goto_viz_angles(self, angles: ra.JointAngles, opening=None, target=None) -> None:
         # Switch to the Visualization tab, pre-fill the joint-angle panel and draw.

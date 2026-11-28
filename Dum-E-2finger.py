@@ -1,4 +1,8 @@
-"""Launch the full Dum-E application with a symmetric two-finger gripper."""
+"""Launch the full Dum-E application with a symmetric two-finger gripper.
+
+The shared app includes the Keyboard mode from ``keyboard_control.py``; this
+launcher only supplies the two-finger robot configuration.
+"""
 
 import importlib.util
 import sys

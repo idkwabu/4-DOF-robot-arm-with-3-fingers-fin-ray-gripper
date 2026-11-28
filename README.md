@@ -42,7 +42,8 @@ Read this section before assuming any of the above works on hardware.
 | Fine-tuned model | Working, 99.9% end-to-end — **shipped weights predate the current dataset** |
 | **Hardware / servos** | A six-servo Arduino serial controller is provided; hardware calibration is required. |
 | **"Fin-ray" gripper** | **Kinematic only.** Three rigid *curled* fingers (a circular arc of fixed curvature — no joint along a finger). No tendons, no underactuation, no compliant elements. The opening swings the whole finger and is animated, but never changes the reach. |
-| Hand / gesture recognition | Not implemented. `features_macro/hand_recognition.py` is a 0-byte placeholder. |
+| Hand / gesture recognition | Working. `vision/hand_recognition.py` maps palm pose to continuous IK control and writes `robot_state.json`. The old `features_macro/hand_recognition.py` placeholder was removed. |
+| Keyboard control | Working on Windows. `keyboard_control/keyboard_control.py` jogs the six state values with held keys. |
 
 The repository name says "fin-ray" because that is the intended end state. What exists
 today is a rigid three-finger gripper whose fingers are curled talons (see the grip
@@ -117,9 +118,25 @@ pip install torch transformers matplotlib numpy
 | `python mind/mind.py` | The brain on its own, as a CLI. Useful for debugging the pipeline |
 | `python movements/robot_arm_gui.py` | Kinematics sandbox: sliders, FK/IK, reach envelope |
 | `python movements/robot_arm_2finger_gui.py` | Same kinematics sandbox with two symmetric fingers (same dimensions) |
+| `python vision/hand_recognition.py` | Continuous palm-pose IK control from a webcam |
+| `python keyboard_control/keyboard_control.py` | Continuous keyboard jog control on Windows |
+| `python keyboard_control/keyboard_gui.py` | Tkinter keyboard simulator with the same 3D renderer as `movements` |
 
 `Dum-E.py`, `Dum-E-2finger.py` and `mind/mind.py` both need the model weights to answer anything the
 deterministic parser does not cover. `movements/robot_arm_gui.py` does not.
+
+All three Tkinter arm simulators (`Dum-E.py`, `movements/robot_arm_gui.py`, and
+`keyboard_control/keyboard_gui.py`) share the origin-centred view and zoom helpers in
+`view_limits.py`. Every view box is centred on `(0, 0, 0)`, so the arm origin is also the
+centre of all three grid planes and their common intersection. Mouse-wheel or
+`Zoom in`/`Zoom out`/`Fit view` controls keep that centre fixed. Grid spacing and
+axis-guide lengths stay fixed in millimetres, so zooming in spreads the grid apart
+and zooming out reveals more cells; the numeric labels still show real positions.
+
+`Dum-E.py` also has a **Keyboard** mode. It uses `keyboard_control.py` as a library, so
+the main GUI and `Dum-E-2finger.py` get the exact same key map, clamped jogging, state
+writer, and Dry run behavior without a second window. Keys only move the arm while the
+Dum-E window has focus and the keyboard loop is running.
 
 ### Model weights are not in the repository
 
@@ -176,10 +193,10 @@ Dum-E.py     mind/mind.py          <- language layer
 
 | File | Responsibility |
 |---|---|
-| `Dum-E.py` | Main GUI. Contains its own copy of the parser and its own copy of the kinematics. |
+| `Dum-E.py` | Main GUI. Imports the parser, state files, kinematics, renderer, keyboard controller and Tk widgets from the shared modules. |
 | `Dum-E-2finger.py` | Launches the main GUI with the same parser and kinematics, configured for two symmetrical fingers. |
 | `robot_contract.py` | Shared joint-limit contract imported by the GUI, CLI brain, and kinematics module. |
-| `mind/mind.py` | The language layer alone, as a CLI. Reference copy of the parser; the two copies are held byte-identical in behaviour by the differential harness. |
+| `mind/mind.py` | The language layer alone, as a CLI. Owns the parser, resolver, state files and local model loader reused by the GUI. |
 | `mind/system_prompt.txt` | The contract handed to the model. Defines actions and directions. |
 | `mind/generate_robot_dataset.py` | Turns seed phrases into the training set. |
 | `mind/train_robot.py` | QLoRA fine-tuning. |
@@ -189,25 +206,29 @@ Dum-E.py     mind/mind.py          <- language layer
 | `mind/robot_dataset.jsonl` | 3990 training rows. |
 | `mind/robot_dataset_eval.jsonl` | 1716 holdout rows. |
 | `movements/robot_arm.py` | Forward/inverse kinematics, gripper, reach envelope. |
+| `view_limits.py` | Shared origin-anchored zoom and world-space grid-tick helpers for every Tkinter arm simulator. |
+| `gui_widgets.py` | Shared Tk entry/spinbox/output widgets used by both desktop apps. |
 | `movements/robot_arm_gui.py` | Tkinter + Matplotlib control panel for the above. |
 | `movements/robot_arm_2finger_gui.py` | Alternate kinematics GUI with two symmetric fingers; reuses the same arm model and dimensions. |
 | `features_macro/hand_recognition.py` | Empty. Placeholder for a future gesture layer. |
 
-### Why the duplication
+### Composition instead of duplication
 
-`Dum-E.py` and `mind/mind.py` each contain the same parser and the same resolver. `Dum-E.py`
-also contains its own copy of the forward kinematics. This is deliberate: it keeps the GUI a
-single file that runs standalone, and it guarantees the GUI and the CLI can never drift on
-the angle contract.
+`Dum-E.py` is now a thin host that composes the tested libraries: `mind/mind.py` owns the
+parser, resolver, state files and model loader; `movements/robot_arm.py` owns the kinematics,
+animation interpolation and 3-D renderer; `keyboard_control/` owns continuous jogging; `view_limits.py`
+owns the origin-anchored zoom; and `gui_widgets.py` owns the small Tk widgets.
 
-The geometry is still duplicated and can drift, but all three implementations import
-their physical joint ranges from the shared `robot_contract.py`.
+Thin adapters remain in `Dum-E.py` only where the old single-file API differs from the shared
+modules (for example the legacy `finger_count` config names and the renderer's historical
+`(angles, opening, target)` draw order). `robot_contract.py` remains the single source of
+physical joint limits, so the GUI, CLI, bridge and kinematics cannot drift on the contract.
 
 ---
 
 ## The language pipeline
 
-Implemented in both `Dum-E.py` and `mind/mind.py`, in identical form.
+Implemented in `mind/mind.py` and imported by `Dum-E.py`, so both front ends use one resolver.
 
 ```
 input text
@@ -899,10 +920,11 @@ The previously reported `RobotArm` facade argument-forwarding defect is fixed; s
 
 ### 1. Joint-limit drift between kinematics copies — resolved
 
-`Dum-E.py`, `mind/mind.py`, and `movements/robot_arm.py` now import the physical joint
-ranges from `robot_contract.py`: base is `−180–180°`, shoulder/joint1 is `−90–90°`,
-elbow/joint2 is `−150–150°`, and wrist/joint3 is `−120–120°`. The mathematical implementations remain separate, so they can still
-drift in behavior even though their configured limits match.
+`Dum-E.py`, `mind/mind.py`, `movements/robot_arm.py` and the keyboard bridge all import the
+physical joint ranges from `robot_contract.py`: base is `−180–180°`, shoulder/joint1 is
+`−90–90°`, elbow/joint2 is `−150–150°`, and wrist/joint3 is `−120–120°`. `Dum-E.py` now calls
+the shared kinematics directly instead of carrying a second mathematical implementation, so
+the GUI and CLI cannot drift in behavior either.
 
 ### 2. The shipped adapter predates the current dataset
 
@@ -1047,6 +1069,8 @@ stability but no longer affect their results.
 |---|---|---|
 | `mind/README-DUM-E.txt` | Full parser and resolver reference, every rule, every regex | Current — assertion count corrected |
 | `movements/README.md` | Kinematics derivation, signed-radius reasoning, effective forearm | Corrected in this release — equations, examples and reach values all re-derived from source |
+| `vision/README.md` | Palm-pose IK control map, calibration, tuning and troubleshooting | Current |
+| `keyboard_control/README.md` | Keyboard jog map, CLI/GUI options, simulator and safety notes | Current |
 | `mind/system_prompt.txt` | The model's exact contract | Source of truth |
 
 For anything the sub-documents disagree on, the source code wins.

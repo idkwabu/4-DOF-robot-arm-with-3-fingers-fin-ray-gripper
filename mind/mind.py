@@ -305,7 +305,7 @@ def _write_json(path: Path, data: dict) -> None:
     replace_with_retry(temp, path)
 
 
-def absolute_command(command: dict) -> dict:
+def absolute_command(command: dict, state_file: Path | None = None) -> dict:
     """The command with every unspecified angle filled in from memory.
 
     A resolver command only names the joints it actually moves, so the rest
@@ -314,8 +314,11 @@ def absolute_command(command: dict) -> dict:
     full post-command pose: an angle the command names is the new one, and an
     angle it leaves out is the one the arm is already holding. Nulls stay
     inside the resolver, where they mean "unchanged", and never reach the file.
+
+    ``state_file`` lets the GUI reuse this helper with its own state path; the
+    CLI keeps using :data:`STATE_FILE` by default.
     """
-    state = load_state()
+    state = load_state(state_file)
     absolute = {"action": command["action"], "direction": command["direction"]}
     for joint in ALL_JOINTS:
         value = _normalized_state_value(joint, command.get(joint))
@@ -323,9 +326,16 @@ def absolute_command(command: dict) -> dict:
     return absolute
 
 
-def save_command(command: dict) -> None:
+def save_command(
+    command: dict,
+    command_file: Path | None = None,
+    state_file: Path | None = None,
+) -> None:
     # Writing the absolute form here means no caller can put a null on disk.
-    _write_json(COMMAND_FILE, absolute_command(command))
+    _write_json(
+        COMMAND_FILE if command_file is None else command_file,
+        absolute_command(command, state_file),
+    )
 
 
 def _emit(command: dict) -> None:
@@ -335,15 +345,17 @@ def _emit(command: dict) -> None:
     print(json.dumps(absolute, separators=(",", ":")))
 
 
-def load_state() -> dict:
+def load_state(state_file: Path | None = None) -> dict:
     """The last pose Dum-E remembers, per joint.
 
     Anything unusable in the file falls back to the default for that joint
     alone, so one bad value never erases the whole remembered pose.
+    ``state_file`` is optional so the GUI can pass its own path.
     """
+    path = STATE_FILE if state_file is None else state_file
     try:
-        stored = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
+        stored = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
         return DEFAULT_STATE.copy()
     if not isinstance(stored, dict):
         return DEFAULT_STATE.copy()
@@ -355,7 +367,7 @@ def load_state() -> dict:
     return state
 
 
-def ensure_state_file() -> dict:
+def ensure_state_file(state_file: Path | None = None) -> dict:
     """Guarantee robot_state.json exists and holds five concrete angles.
 
     On a first run this creates it at the default pose, so the file Dum-E
@@ -364,25 +376,40 @@ def ensure_state_file() -> dict:
     replaced by its default; every angle that is still usable is kept, so this
     never throws away what the arm has already been doing.
     """
-    state = load_state()
-    _write_json(STATE_FILE, state)
+    path = STATE_FILE if state_file is None else state_file
+    state = load_state(path)
+    _write_json(path, state)
     return state
 
 
-def save_state(command: dict) -> None:
+def save_pose_state(pose: dict, state_file: Path | None = None) -> dict:
+    """Persist a complete, validated pose produced by a GUI visualization."""
+    state = {}
+    for joint in ALL_JOINTS:
+        value = _normalized_state_value(joint, pose.get(joint))
+        if not _in_range(value, *JOINT_RANGES[joint]):
+            raise ValueError(f"Invalid {joint} value {value!r}; refusing to save pose.")
+        state[joint] = _number(value)
+    path = STATE_FILE if state_file is None else state_file
+    _write_json(path, state)
+    return state
+
+
+def save_state(command: dict, state_file: Path | None = None) -> None:
+    path = STATE_FILE if state_file is None else state_file
     if command["action"] == "home":
-        _write_json(STATE_FILE, DEFAULT_STATE.copy())
+        _write_json(path, DEFAULT_STATE.copy())
         return
     if command["action"] not in MOVE_ACTIONS:
         return
-    state = load_state()
+    state = load_state(path)
     for joint in ALL_JOINTS:
         value = _normalized_state_value(joint, command.get(joint))
         # A null or unusable angle keeps the remembered one, so the pose on
         # disk only ever moves to a value the arm can actually hold.
         if _in_range(value, *JOINT_RANGES[joint]):
             state[joint] = value
-    _write_json(STATE_FILE, state)
+    _write_json(path, state)
 
 
 def resolve_command(action: str, direction: str = "default", overrides: dict | None = None) -> dict:

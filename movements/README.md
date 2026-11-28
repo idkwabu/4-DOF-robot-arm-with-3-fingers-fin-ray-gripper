@@ -847,7 +847,12 @@ Two entry points in the CLI:
   resulting pose *and* the target so you can see the match by eye).
 
 In the **GUI**, `draw_robot` is fed by a `FigureCanvasTkAgg` in the
-Visualization tab, whose toolbar lets you rotate/zoom the 3D view.
+Visualization tab. The matplotlib toolbar rotates the 3D view; the `Zoom in`,
+`Zoom out`, and `Fit view` buttons (or the mouse wheel over the canvas) change
+the view box. The box is centred on the arm origin, so `(0, 0, 0)` is the centre
+of all three grid planes and their common intersection. Zoom keeps that centre
+fixed. The grid spacing, numeric dimension labels, and X/Y/Z guides follow the
+zoomed box; the base platform and L0 column stay fixed.
 
 **Smooth transitions** add one more drawing mode:
 
@@ -868,7 +873,9 @@ Visualization tab, whose toolbar lets you rotate/zoom the 3D view.
   trajectory and pin the 3D axes to that one frame, so the view stays
   rock-steady while the arm moves (the axes never zoom/pan per frame). The
   limits also accept a per-frame opening sequence, so an opening trajectory is
-  enclosed too.
+  enclosed too. The GUI re-centres those limits on the arm origin and applies
+  the current zoom factor, so the chosen zoom survives the animation with all
+  three planes still centred on the base.
 
 ---
 

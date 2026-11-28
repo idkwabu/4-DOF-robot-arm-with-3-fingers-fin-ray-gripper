@@ -105,6 +105,107 @@ class DumERuntimeTests(unittest.TestCase):
         self.assertTrue(all(-100.0 <= value <= 100.0 or math.isnan(value)
                             for value in (*xs, *ys, *zs)))
 
+    def test_robot_view_grid_planes_meet_at_the_origin(self):
+        captured = {}
+        view = dume.RobotView.__new__(dume.RobotView)
+        view._GRID_LINES = 3
+        view._grid = SimpleNamespace(
+            set_data_3d=lambda *arrays: captured.setdefault("arrays", arrays)
+        )
+
+        dume.RobotView._draw_grid(
+            view, ((-200.0, 100.0), (-50.0, 300.0), (-80.0, 120.0))
+        )
+
+        xs, ys, zs = captured["arrays"]
+        points = [
+            (x, y, z) for x, y, z in zip(xs, ys, zs)
+            if not math.isnan(x)
+        ]
+        self.assertTrue(any(
+            math.isclose(x, 0.0) and math.isclose(y, 0.0)
+            for x, y, _ in points
+        ))
+        self.assertTrue(any(
+            math.isclose(x, 0.0) and math.isclose(z, 0.0)
+            for x, _, z in points
+        ))
+        self.assertTrue(any(
+            math.isclose(y, 0.0) and math.isclose(z, 0.0)
+            for _, y, z in points
+        ))
+
+    def test_robot_view_axis_guides_follow_limits(self):
+        lines = []
+        labels = []
+        view = dume.RobotView.__new__(dume.RobotView)
+        view._axis_guides = tuple(
+            SimpleNamespace(
+                set_data_3d=lambda *arrays, lines=lines: lines.append(arrays)
+            )
+            for _ in range(3)
+        )
+        view._axis_labels = tuple(
+            SimpleNamespace(
+                set_position=lambda position, labels=labels: labels.append(position)
+            )
+            for _ in range(3)
+        )
+
+        dume.RobotView._draw_axis_guides(view, ((-100.0, 100.0),) * 3)
+        dume.RobotView._draw_axis_guides(view, ((-10.0, 10.0),) * 3)
+
+        self.assertLess(lines[3][0][1], lines[0][0][1])
+        self.assertTrue(
+            all(-10.0 <= value <= 10.0 for arrays in lines[3:] for a in arrays
+                for value in a)
+        )
+        self.assertTrue(
+            all(-10.0 <= value <= 10.0 for position in labels[3:]
+                for value in position)
+        )
+        for axis, position in enumerate(labels[3:]):
+            for coordinate, value in enumerate(position):
+                if coordinate != axis:
+                    self.assertAlmostEqual(value, 0.0)
+
+    def test_robot_view_grid_tick_labels_follow_limits(self):
+        log = []
+        view = dume.RobotView.__new__(dume.RobotView)
+        view._GRID_LINES = 3
+
+        class FakeText:
+            def __init__(self, axis, index):
+                self.axis = axis
+                self.index = index
+
+            def set_text(self, text):
+                log.append((self.axis, self.index, "text", text))
+
+            def set_position(self, position):
+                log.append((self.axis, self.index, "position", position))
+
+            def set_visible(self, visible):
+                log.append((self.axis, self.index, "visible", visible))
+
+        view._tick_labels = {
+            axis: [FakeText(axis, index) for index in range(4)]
+            for axis in ("x", "y", "z")
+        }
+
+        dume.RobotView._draw_grid_tick_labels(view, ((-100.0, 100.0),) * 3)
+        first_texts = [entry[3] for entry in log if entry[2] == "text"]
+
+        log.clear()
+        dume.RobotView._draw_grid_tick_labels(view, ((-10.0, 10.0),) * 3)
+        zoomed_texts = [entry[3] for entry in log if entry[2] == "text"]
+
+        self.assertIn("-100", first_texts)
+        self.assertIn("100", first_texts)
+        self.assertIn("-10", zoomed_texts)
+        self.assertIn("10", zoomed_texts)
+        self.assertNotIn("-100", zoomed_texts)
+
     def test_anim_step_jumps_to_the_frame_due_at_elapsed_time(self):
         frames = tuple(range(6))
         delays = []
@@ -400,6 +501,268 @@ class DumERuntimeTests(unittest.TestCase):
             [app.results.get_nowait(), app.results.get_nowait()],
             [(1, {"prompt": "first"}, None), (3, {"prompt": "latest"}, None)],
         )
+
+    def test_gui_base_limits_are_centred_on_the_arm_origin(self):
+        app = dume.DumEApp.__new__(dume.DumEApp)
+        app.cfg = dume.CONFIG
+
+        limits = dume.DumEApp._limits_for_pose(app, dume.HOME_ANGLES)
+
+        self.assertTrue(all(
+            math.isclose((low + high) / 2.0, 0.0) for low, high in limits
+        ))
+        self.assertTrue(all(low <= 0.0 <= high for low, high in limits))
+
+    def make_zoom_app(self, limits):
+        app = dume.DumEApp.__new__(dume.DumEApp)
+        app.view_limits = limits
+        app.base_view_limits = limits
+        app.zoom_factor = 1.0
+        app._anim_base_limits = None
+        app._angles = dume.HOME_ANGLES
+        app._opening = 1.0
+        app.viz_canvas = SimpleNamespace(draw_idle=lambda: None)
+        draws = []
+        app._draw = lambda *args, **kwargs: draws.append(app.view_limits)
+        return app, draws
+
+    def test_gui_zoom_is_anchored_at_the_arm_origin(self):
+        limits = dume.origin_centered_limits(
+            dume.animation_limits((dume.HOME_ANGLES,), 1.0, None, dume.CONFIG)
+        )
+        app, draws = self.make_zoom_app(limits)
+
+        app._zoom(dume.ZOOM_IN_FACTOR)
+
+        self.assertLess(
+            app.view_limits[0][1] - app.view_limits[0][0],
+            limits[0][1] - limits[0][0],
+        )
+        self.assertTrue(all(low <= 0.0 <= high for low, high in app.view_limits))
+        self.assertTrue(all(
+            math.isclose((low + high) / 2.0, 0.0)
+            for low, high in app.view_limits
+        ))
+        self.assertEqual(draws[-1], app.view_limits)
+
+    def test_gui_draw_passes_unzoomed_span_to_the_renderer(self):
+        limits = dume.origin_centered_limits(
+            dume.animation_limits((dume.HOME_ANGLES,), 1.0, None, dume.CONFIG)
+        )
+        calls = []
+        app = dume.DumEApp.__new__(dume.DumEApp)
+        app.cfg = dume.CONFIG
+        app.base_view_limits = limits
+        app._anim_base_limits = None
+        app.viz_view = SimpleNamespace(draw=lambda *args: calls.append(args))
+        app.viz_canvas = SimpleNamespace(draw_idle=lambda: None)
+
+        dume.DumEApp._draw(app, dume.HOME_ANGLES, 1.0, None, limits)
+
+        self.assertEqual(calls[0][4], dume.span(limits))
+
+    def test_gui_fit_view_restores_the_base_box(self):
+        limits = dume.origin_centered_limits(
+            dume.animation_limits((dume.HOME_ANGLES,), 1.0, None, dume.CONFIG)
+        )
+        app, draws = self.make_zoom_app(limits)
+
+        app._zoom(dume.ZOOM_IN_FACTOR)
+        app._fit_view()
+
+        self.assertEqual(app.view_limits, limits)
+        self.assertEqual(app.zoom_factor, 1.0)
+        self.assertEqual(draws[-1], limits)
+
+    def test_gui_mouse_wheel_zooms_in_and_out(self):
+        limits = dume.origin_centered_limits(
+            dume.animation_limits((dume.HOME_ANGLES,), 1.0, None, dume.CONFIG)
+        )
+        app, draws = self.make_zoom_app(limits)
+
+        app._on_mouse_wheel(SimpleNamespace(delta=120))
+        self.assertLess(
+            app.view_limits[0][1] - app.view_limits[0][0],
+            limits[0][1] - limits[0][0],
+        )
+        app._on_mouse_wheel(SimpleNamespace(delta=-120))
+        for (low, high), (base_low, base_high) in zip(app.view_limits, limits):
+            self.assertAlmostEqual(low, base_low)
+            self.assertAlmostEqual(high, base_high)
+        self.assertEqual(len(draws), 2)
+
+
+class FakeVar:
+    def __init__(self, value=None):
+        self.value = value
+
+    def set(self, value):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+
+class FakeWidget:
+    def __init__(self):
+        self.text = None
+        self.packs = 0
+        self.forgets = 0
+
+    def configure(self, **kwargs):
+        if "text" in kwargs:
+            self.text = kwargs["text"]
+
+    def pack(self, **kwargs):
+        self.packs += 1
+
+    def pack_forget(self):
+        self.forgets += 1
+
+
+class FakeRoot:
+    def __init__(self):
+        self.cancelled = []
+
+    def after_cancel(self, job):
+        self.cancelled.append(job)
+
+
+class KeyboardModeTests(unittest.TestCase):
+    def make_app(self, directory, dry_run=False):
+        root_state = Path(directory) / "robot_state.json"
+        mind_state = Path(directory) / "mind" / "robot_state.json"
+        state = dict(dume.DEFAULT_STATE)
+        root_state.write_text(json.dumps(state), encoding="utf-8")
+        settings = dume.kc.Settings(
+            state=root_state, mirror=mind_state, dry_run=dry_run
+        )
+        held = set()
+        controller = dume.kc.KeyboardController(
+            settings, dume.kc.HeldKeyReader(held), printer=lambda _: None
+        )
+
+        app = dume.DumEApp.__new__(dume.DumEApp)
+        app.root = FakeRoot()
+        app.cfg = dume.CONFIG
+        app.state = dict(state)
+        app.viz_mode = FakeVar(value="keyboard")
+        app.keyboard_settings = settings
+        app.keyboard = controller
+        app.keyboard_held = held
+        app.keyboard_running = False
+        app.keyboard_job = None
+        app.keyboard_last_tick = 0.0
+        app.keyboard_run_btn = FakeWidget()
+        app.keyboard_keys_var = FakeVar(value="-")
+        app.keyboard_mode_var = FakeVar(value="STOPPED")
+        app.keyboard_dry_var = FakeVar(value=dry_run)
+        app.cmd_status = FakeVar(value="Ready")
+        for name in ("cmd_frame", "viz_ang", "viz_tgt", "keyboard_frame",
+                     "cmd_buttons", "viz_buttons", "keyboard_buttons"):
+            setattr(app, name, FakeWidget())
+        app.viz_panes = object()
+
+        draws = []
+        app._draw = lambda angles, opening=None, target=None: draws.append(
+            (angles, opening)
+        )
+        app._refresh_pose_labels = lambda: None
+        app._schedule_keyboard = lambda: None
+        return app, draws, root_state
+
+    def test_keyboard_mode_uses_the_shared_controller(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, _, _ = self.make_app(directory)
+
+            self.assertIsInstance(app.keyboard, dume.kc.KeyboardController)
+            self.assertIs(app.keyboard.pose.__class__, dict)
+
+    def test_keys_are_ignored_in_text_fields_and_other_modes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, _, _ = self.make_app(directory)
+            app.keyboard_running = True
+            entry = SimpleNamespace(winfo_class=lambda: "TEntry")
+            canvas = SimpleNamespace(winfo_class=lambda: "Frame")
+
+            app._on_key_press(SimpleNamespace(widget=entry, keysym="d"))
+            self.assertEqual(app.keyboard_held, set())
+
+            app._on_key_press(SimpleNamespace(widget=canvas, keysym="d"))
+            self.assertEqual(app.keyboard_held, {"D"})
+            app._on_key_release(SimpleNamespace(widget=entry, keysym="d"))
+            self.assertEqual(app.keyboard_held, set())
+
+            app._on_key_press(SimpleNamespace(widget=canvas, keysym="d"))
+            app._on_key_release(SimpleNamespace(widget=canvas, keysym="d"))
+            self.assertEqual(app.keyboard_held, set())
+
+            app.viz_mode.set("command")
+            app._on_key_press(SimpleNamespace(widget=canvas, keysym="d"))
+            self.assertEqual(app.keyboard_held, set())
+
+    def test_keyboard_tick_writes_and_redraws_the_shared_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, draws, root_state = self.make_app(directory)
+            app.keyboard_running = True
+            app.keyboard_held.add("D")
+
+            app._keyboard_tick()
+
+            stored = json.loads(root_state.read_text(encoding="utf-8"))
+            self.assertGreater(stored["base"], dume.DEFAULT_STATE["base"])
+            self.assertEqual(app.state["base"], stored["base"])
+            self.assertEqual(draws[-1][1], stored["gripper"])
+            self.assertEqual(tuple(stored), dume.kc.JOINTS)
+
+    def test_dry_run_updates_the_view_without_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, draws, root_state = self.make_app(directory, dry_run=True)
+            before = root_state.read_text(encoding="utf-8")
+            app.keyboard_running = True
+            app.keyboard_held.add("D")
+
+            app._keyboard_tick()
+
+            self.assertEqual(root_state.read_text(encoding="utf-8"), before)
+            self.assertGreater(app.state["base"], dume.DEFAULT_STATE["base"])
+            self.assertEqual(len(draws), 1)
+
+    def test_stop_key_pauses_the_keyboard_loop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, _, _ = self.make_app(directory)
+            app.keyboard_running = True
+            app.keyboard_held.add("ESC")
+
+            app._keyboard_tick()
+
+            self.assertFalse(app.keyboard_running)
+            self.assertEqual(app.keyboard_held, set())
+            self.assertEqual(app.keyboard_run_btn.text, "Start")
+
+    def test_switching_modes_stops_keyboard_and_cancels_its_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, _, _ = self.make_app(directory)
+            app.keyboard_running = True
+            app.keyboard_job = "job"
+            app.viz_mode.set("angles")
+
+            app._toggle_mode()
+
+            self.assertFalse(app.keyboard_running)
+            self.assertEqual(app.root.cancelled, ["job"])
+
+    def test_reset_button_restores_the_startup_pose(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, draws, _ = self.make_app(directory)
+            app.keyboard.pose["base"] = 45.0
+
+            app._keyboard_reset()
+
+            self.assertEqual(
+                app.keyboard.pose["base"], dume.DEFAULT_STATE["base"]
+            )
+            self.assertEqual(len(draws), 1)
 
 
 if __name__ == "__main__":

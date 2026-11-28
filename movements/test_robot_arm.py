@@ -285,6 +285,173 @@ class RobotArmFacadeTests(unittest.TestCase):
         self.assertTrue(all(-100.0 <= value <= 100.0 or math.isnan(value)
                             for value in (*xs, *ys, *zs)))
 
+    def test_robot_view_grid_planes_meet_at_the_origin(self):
+        captured = {}
+        view = ra.RobotView.__new__(ra.RobotView)
+        view._GRID_LINES = 3
+        view._grid = SimpleNamespace(
+            set_data_3d=lambda *arrays: captured.setdefault("arrays", arrays)
+        )
+
+        ra.RobotView._draw_grid(
+            view, ((-200.0, 100.0), (-50.0, 300.0), (-80.0, 120.0))
+        )
+
+        xs, ys, zs = captured["arrays"]
+        points = [
+            (x, y, z) for x, y, z in zip(xs, ys, zs)
+            if not math.isnan(x)
+        ]
+        self.assertTrue(any(
+            math.isclose(x, 0.0) and math.isclose(y, 0.0)
+            for x, y, _ in points
+        ))
+        self.assertTrue(any(
+            math.isclose(x, 0.0) and math.isclose(z, 0.0)
+            for x, _, z in points
+        ))
+        self.assertTrue(any(
+            math.isclose(y, 0.0) and math.isclose(z, 0.0)
+            for _, y, z in points
+        ))
+
+    def test_robot_view_axis_guides_follow_limits(self):
+        lines = []
+        labels = []
+        view = ra.RobotView.__new__(ra.RobotView)
+        view._axis_guides = tuple(
+            SimpleNamespace(
+                set_data_3d=lambda *arrays, lines=lines: lines.append(arrays)
+            )
+            for _ in range(3)
+        )
+        view._axis_labels = tuple(
+            SimpleNamespace(
+                set_position=lambda position, labels=labels: labels.append(position)
+            )
+            for _ in range(3)
+        )
+
+        ra.RobotView._draw_axis_guides(view, ((-100.0, 100.0),) * 3)
+        ra.RobotView._draw_axis_guides(view, ((-10.0, 10.0),) * 3)
+
+        self.assertLess(lines[3][0][1], lines[0][0][1])
+        self.assertTrue(
+            all(-10.0 <= value <= 10.0 for arrays in lines[3:] for a in arrays
+                for value in a)
+        )
+        self.assertTrue(
+            all(-10.0 <= value <= 10.0 for position in labels[3:] for value in position)
+        )
+        for axis, position in enumerate(labels[3:]):
+            for coordinate, value in enumerate(position):
+                if coordinate != axis:
+                    self.assertAlmostEqual(value, 0.0)
+
+    def test_robot_view_grid_tick_labels_follow_limits(self):
+        log = []
+        view = ra.RobotView.__new__(ra.RobotView)
+        view._GRID_LINES = 3
+
+        class FakeText:
+            def __init__(self, axis, index):
+                self.axis = axis
+                self.index = index
+
+            def set_text(self, text):
+                log.append((self.axis, self.index, "text", text))
+
+            def set_position(self, position):
+                log.append((self.axis, self.index, "position", position))
+
+            def set_visible(self, visible):
+                log.append((self.axis, self.index, "visible", visible))
+
+        view._tick_labels = {
+            axis: [FakeText(axis, index) for index in range(4)]
+            for axis in ("x", "y", "z")
+        }
+
+        ra.RobotView._draw_grid_tick_labels(view, ((-100.0, 100.0),) * 3)
+        first_texts = [entry[3] for entry in log if entry[2] == "text"]
+
+        log.clear()
+        ra.RobotView._draw_grid_tick_labels(view, ((-10.0, 10.0),) * 3)
+        zoomed_texts = [entry[3] for entry in log if entry[2] == "text"]
+
+        self.assertIn("-100", first_texts)
+        self.assertIn("100", first_texts)
+        self.assertIn("-10", zoomed_texts)
+        self.assertIn("10", zoomed_texts)
+        self.assertNotIn("-100", zoomed_texts)
+
+    def test_fixed_grid_span_keeps_world_spacing_while_zooming(self):
+        base_ticks = ra.RobotView._grid_ticks(-200.0, 200.0, 9, 400.0)
+        zoomed_ticks = ra.RobotView._grid_ticks(-60.0, 60.0, 9, 400.0)
+
+        self.assertEqual(
+            base_ticks,
+            (-200.0, -150.0, -100.0, -50.0, 0.0, 50.0, 100.0, 150.0, 200.0),
+        )
+        self.assertEqual(zoomed_ticks, (-50.0, 0.0, 50.0))
+        self.assertTrue(all(
+            math.isclose(b - a, 50.0)
+            for ticks in (base_ticks, zoomed_ticks)
+            for a, b in zip(ticks, ticks[1:])
+        ))
+
+    def test_fixed_grid_span_keeps_axis_guides_at_a_world_length(self):
+        lines = []
+        labels = []
+        view = ra.RobotView.__new__(ra.RobotView)
+        view._axis_guides = tuple(
+            SimpleNamespace(
+                set_data_3d=lambda *arrays, lines=lines: lines.append(arrays)
+            )
+            for _ in range(3)
+        )
+        view._axis_labels = tuple(
+            SimpleNamespace(
+                set_position=lambda position, labels=labels: labels.append(position)
+            )
+            for _ in range(3)
+        )
+
+        ra.RobotView._draw_axis_guides(view, ((-200.0, 200.0),) * 3, 400.0)
+        ra.RobotView._draw_axis_guides(view, ((-1000.0, 1000.0),) * 3, 400.0)
+        ra.RobotView._draw_axis_guides(view, ((-60.0, 60.0),) * 3, 400.0)
+
+        self.assertAlmostEqual(lines[0][0][1], 140.0)
+        self.assertAlmostEqual(lines[3][0][1], 140.0)
+        self.assertAlmostEqual(lines[6][0][1], 51.0)
+
+    def test_fixed_grid_span_labels_the_world_ticks_nearest_the_origin(self):
+        log = []
+        view = ra.RobotView.__new__(ra.RobotView)
+
+        class FakeText:
+            def __init__(self, axis, index):
+                self.axis = axis
+                self.index = index
+
+            def set_text(self, text):
+                log.append((self.axis, self.index, text))
+
+            def set_position(self, position):
+                pass
+
+            def set_visible(self, visible):
+                pass
+
+        view._tick_labels = {
+            axis: [FakeText(axis, index) for index in range(4)]
+            for axis in ("x", "y", "z")
+        }
+        ra.RobotView._draw_grid_tick_labels(view, ((-1000.0, 1000.0),) * 3, 400.0)
+
+        texts = [text for axis, _, text in log if axis == "x"]
+        self.assertEqual(texts, ["-100", "-50", "0", "50"])
+
 
 class RobotArmGuiTests(unittest.TestCase):
     def test_roll_only_change_is_a_distinct_pose(self):
@@ -293,6 +460,22 @@ class RobotArmGuiTests(unittest.TestCase):
 
         self.assertFalse(_same_pose(start, rolled))
         self.assertTrue(_same_pose(start, start))
+
+    def test_gui_draw_passes_unzoomed_span_to_the_renderer(self):
+        limits = ragui.origin_centered_limits(
+            ra.animation_limits((ra.HOME_ANGLES,), ra.DEFAULT_CONFIG, 1.0, None)
+        )
+        calls = []
+        app = RobotArmApp.__new__(RobotArmApp)
+        app.cfg = ra.DEFAULT_CONFIG
+        app.base_view_limits = limits
+        app._anim_base_limits = None
+        app.viz_view = SimpleNamespace(draw=lambda *args: calls.append(args))
+        app.canvas = SimpleNamespace(draw_idle=lambda: None)
+
+        RobotArmApp._draw(app, ra.HOME_ANGLES, None, 1.0, limits)
+
+        self.assertEqual(calls[0][4], ragui.span(limits))
 
     def test_visualized_pose_updates_all_joint_angle_fields(self):
         app = RobotArmApp.__new__(RobotArmApp)
@@ -394,6 +577,82 @@ class RobotArmGuiTests(unittest.TestCase):
         self.assertEqual([args[0] for args in drawn], [5])
         self.assertEqual(app._anim_idx, 6)
         self.assertIsNone(app._anim_job)
+
+    def test_gui_base_limits_are_centred_on_the_arm_origin(self):
+        app = RobotArmApp.__new__(RobotArmApp)
+        app.cfg = ra.DEFAULT_CONFIG
+
+        limits = RobotArmApp._limits_for_pose(app, ra.HOME_ANGLES)
+
+        self.assertTrue(all(
+            math.isclose((low + high) / 2.0, 0.0) for low, high in limits
+        ))
+        self.assertTrue(all(low <= 0.0 <= high for low, high in limits))
+
+    def make_zoom_app(self, limits):
+        app = RobotArmApp.__new__(RobotArmApp)
+        app.cfg = ra.DEFAULT_CONFIG
+        app.view_limits = limits
+        app.base_view_limits = limits
+        app.zoom_factor = 1.0
+        app._anim_base_limits = None
+        app._anim_frames = ()
+        app._current_angles = ra.HOME_ANGLES
+        app._current_target = None
+        app._current_opening = 1.0
+        app.canvas = SimpleNamespace(draw_idle=lambda: None)
+        draws = []
+        app._draw = lambda *args, **kwargs: draws.append(app.view_limits)
+        return app, draws
+
+    def test_gui_zoom_is_anchored_at_the_arm_origin(self):
+        limits = ragui.origin_centered_limits(
+            ra.animation_limits((ra.HOME_ANGLES,), ra.DEFAULT_CONFIG, 1.0, None)
+        )
+        app, draws = self.make_zoom_app(limits)
+
+        app._zoom(ragui.ZOOM_IN_FACTOR)
+
+        self.assertLess(
+            app.view_limits[0][1] - app.view_limits[0][0],
+            limits[0][1] - limits[0][0],
+        )
+        self.assertTrue(all(low <= 0.0 <= high for low, high in app.view_limits))
+        self.assertTrue(all(
+            math.isclose((low + high) / 2.0, 0.0)
+            for low, high in app.view_limits
+        ))
+        self.assertEqual(draws[-1], app.view_limits)
+
+    def test_gui_fit_view_restores_the_base_box(self):
+        limits = ragui.origin_centered_limits(
+            ra.animation_limits((ra.HOME_ANGLES,), ra.DEFAULT_CONFIG, 1.0, None)
+        )
+        app, draws = self.make_zoom_app(limits)
+
+        app._zoom(ragui.ZOOM_IN_FACTOR)
+        app._fit_view()
+
+        self.assertEqual(app.view_limits, limits)
+        self.assertEqual(app.zoom_factor, 1.0)
+        self.assertEqual(draws[-1], limits)
+
+    def test_gui_mouse_wheel_zooms_in_and_out(self):
+        limits = ragui.origin_centered_limits(
+            ra.animation_limits((ra.HOME_ANGLES,), ra.DEFAULT_CONFIG, 1.0, None)
+        )
+        app, draws = self.make_zoom_app(limits)
+
+        app._on_mouse_wheel(SimpleNamespace(delta=120))
+        self.assertLess(
+            app.view_limits[0][1] - app.view_limits[0][0],
+            limits[0][1] - limits[0][0],
+        )
+        app._on_mouse_wheel(SimpleNamespace(delta=-120))
+        for (low, high), (base_low, base_high) in zip(app.view_limits, limits):
+            self.assertAlmostEqual(low, base_low)
+            self.assertAlmostEqual(high, base_high)
+        self.assertEqual(len(draws), 2)
 
 
 if __name__ == "__main__":
