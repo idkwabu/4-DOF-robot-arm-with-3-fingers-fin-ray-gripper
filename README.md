@@ -83,7 +83,8 @@ The watcher reads the root `robot_state.json` by default and sends each changed 
 default, or `--poll SECONDS` to change the 0.1-second polling interval. It validates each
 joint against its logical limits and linearly maps the whole logical range to 0..180:
 base -180..180, shoulder/joint1 -90..90, elbow/joint2 -150..150, wrist/joint3 -120..120,
-gripper_roll -180..180, and gripper opening 0..100. Older state files without
+gripper_roll -180..180, and gripper opening 0..1 (0 = closed, 1 = open). Older state files
+that stored the gripper as 0..100 are normalized on read. Older state files without
 `gripper_roll` default it to 0°. These are
 generic mappings, not hardware calibration: adjust servo direction, neutral point, and
 mechanical travel for your specific arm before attaching linkages. Power servos from a
@@ -349,12 +350,12 @@ JOINT_RANGES = {
     "joint2": (-150, 150),
     "joint3": (-120, 120),
     "gripper_roll": (-180, 180),
-    "gripper": (0, 100),
+    "gripper": (0, 1),
 }
 
 DEFAULT_STATE = {
     "base": 90, "joint1": 90, "joint2": -60, "joint3": -60,
-    "gripper_roll": 0, "gripper": 50,
+    "gripper_roll": 0, "gripper": 0.5,
 }
 MIDDLE_BASE = 90
 ```
@@ -816,7 +817,7 @@ The output contract, written by `save_command()`. Seven keys, always all seven, 
   "joint1": 90,
   "joint2": -60,
   "joint3": -30,
-  "gripper": 50
+  "gripper": 0.5
 }
 ```
 
@@ -836,7 +837,7 @@ The remembered pose, per joint:
   "joint2": -60,
   "joint3": -60,
   "gripper_roll": 0,
-  "gripper": 50
+  "gripper": 0.5
 }
 ```
 
@@ -849,8 +850,8 @@ six values to a root-level `robot_state.json` for convenient access. At startup 
 initializes that mirror from `mind/robot_state.json`; later GUI pose updates write both
 files. Command mode saves resolved commands; the joint-angle and XYZ modes save their
 validated pose when plotted or when an animation completes or is stopped. The stored
-gripper value is the opening percentage (0..100), converted from the visualization's
-0..1 input.
+gripper value is the normalized opening (0..1), matching the visualization's 0..1 input;
+legacy 0..100 values are accepted when reading an older file.
 
 Both files are written through `_write_json()`, which serialises to a sibling `.tmp` file
 and then renames it into place. The rename is atomic, so a crash or a full disk cannot

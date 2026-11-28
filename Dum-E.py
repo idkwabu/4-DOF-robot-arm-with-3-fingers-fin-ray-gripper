@@ -15,7 +15,7 @@ against and that ``robot_state.json`` already stores:
     joint2 -150 .. 150   link L2 RELATIVE to L1
     joint3 -120 .. 120   link L3 RELATIVE to L2
     joint4 -180 .. 180   wrist/tool roll about the tool axis (legacy gripper_roll)
-    gripper   0 .. 100   0 = closed, 100 = open
+    gripper   0 .. 1     0 = closed, 1 = open (normalized opening)
 
 The link chain is base -> fixed vertical L0 -> joint1 -> L1 -> joint2 -> L2
 -> joint3 -> L3 -> gripper mount.  ``joint1 + joint2 + joint3`` is the absolute
@@ -56,7 +56,7 @@ from typing import Any, Iterable, Optional
 
 import numpy as np
 
-from robot_contract import JOINT_LIMITS
+from robot_contract import JOINT_LIMITS, normalize_gripper_value
 
 BASE_DIR = Path(__file__).resolve().parent
 MIND_DIR = BASE_DIR / "mind"
@@ -77,6 +77,12 @@ from mind import (
 )
 from mind import _in_range, _number
 
+
+def _normalized_state_value(joint: str, value):
+    """Convert legacy gripper percentages before range validation."""
+    return normalize_gripper_value(value) if joint == "gripper" else value
+
+
 MODEL_PATH = MIND_DIR / "dum-e-qwen3-merged"
 # Shared with mind/mind.py and the previous GUI, so whichever program the
 # hardware is watching, both brains write the same command and the same pose.
@@ -96,7 +102,7 @@ ANGLE_JOINTS = (("theta_base", "base"), ("joint1", "joint1"),
                 ("joint4", "joint4"))
 
 # The side panel shows each physical control once: joint4 replaces the legacy
-# gripper_roll row, and gripper is the opening percentage.
+# gripper_roll row, and gripper is the normalized opening (0 = closed, 1 = open).
 POSE_KEYS = ("base", "joint1", "joint2", "joint3", "joint4", "gripper")
 POSE_LABELS = {
     "base": "Base", "joint1": "J1", "joint2": "J2", "joint3": "J3",
@@ -196,7 +202,7 @@ def load_state() -> dict:
         return DEFAULT_STATE.copy()
     state = DEFAULT_STATE.copy()
     for joint in ALL_JOINTS:
-        value = stored.get(joint)
+        value = _normalized_state_value(joint, stored.get(joint))
         if _in_range(value, *JOINT_RANGES[joint]):
             state[joint] = value
     return state
@@ -223,7 +229,7 @@ def save_state(command: dict) -> None:
         return
     state = load_state()
     for joint in ALL_JOINTS:
-        value = command.get(joint)
+        value = _normalized_state_value(joint, command.get(joint))
         if _in_range(value, *JOINT_RANGES[joint]):
             state[joint] = value
     _write_state_files(state)
@@ -233,9 +239,9 @@ def save_pose_state(pose: dict) -> None:
     """Persist a complete, validated pose produced by a GUI visualization mode."""
     state = {}
     for joint in ALL_JOINTS:
-        value = pose.get(joint)
+        value = _normalized_state_value(joint, pose.get(joint))
         if not _in_range(value, *JOINT_RANGES[joint]):
-            raise ValueError(f"Invalid {joint} angle {value!r}; refusing to save pose.")
+            raise ValueError(f"Invalid {joint} value {value!r}; refusing to save pose.")
         state[joint] = _number(value)
     _write_state_files(state)
 
@@ -253,7 +259,7 @@ def absolute_command(command: dict) -> dict:
     state = load_state()
     absolute = {"action": command["action"], "direction": command["direction"]}
     for joint in ALL_JOINTS:
-        value = command.get(joint)
+        value = _normalized_state_value(joint, command.get(joint))
         absolute[joint] = value if _in_range(value, *JOINT_RANGES[joint]) else state[joint]
     return absolute
 
@@ -1204,7 +1210,7 @@ class RobotView:
             f"L3={self.cfg.l3:g} Lf={self.cfg.finger_length:g} mm\n"
             f"base yaw {angles.theta_base:6.2f}   joint1 {angles.joint1:6.2f}   "
             f"joint2 {angles.joint2:6.2f}   joint3 {angles.joint3:6.2f}   "
-            f"gripper_roll {angles.joint4:6.2f}   gripper {op * 100:5.1f}%"
+            f"gripper_roll {angles.joint4:6.2f}   gripper {op:5.2f}"
         )
 
 
@@ -1337,7 +1343,7 @@ class DumEApp:
         self._build_app(root)
 
         self._angles: Optional[JointAngles] = state_to_angles(self.state)
-        self._opening: float = float(self.state["gripper"]) / 100.0
+        self._opening: float = float(self.state["gripper"])
         self._anim_frames: tuple = ()
         self._anim_openings: tuple = ()
         self._anim_limits = None
@@ -1613,8 +1619,9 @@ class DumEApp:
     def _refresh_pose_labels(self) -> None:
         for key in POSE_KEYS:
             value = self.state["gripper_roll"] if key == "joint4" else self.state[key]
-            unit = "%" if key == "gripper" else "°"
-            self.pose_labels[key].configure(text=f"{value:g}{unit}")
+            unit = "" if key == "gripper" else "°"
+            digits = ".2f" if key == "gripper" else "g"
+            self.pose_labels[key].configure(text=f"{value:{digits}}{unit}")
 
     def _persist_visual_pose(self, angles: Optional[JointAngles] = None,
                              opening: Optional[float] = None) -> None:
@@ -1633,7 +1640,7 @@ class DumEApp:
             "joint2": resolved_angles.joint2,
             "joint3": resolved_angles.joint3,
             "gripper_roll": resolved_angles.joint4,
-            "gripper": 100.0 * opening,
+            "gripper": float(opening),
         }
         save_pose_state(pose)
         self.state = pose
@@ -1729,7 +1736,7 @@ class DumEApp:
         self.state = load_state()
         self._refresh_pose_labels()
         goal = state_to_angles(self.state)
-        target_opening = float(self.state["gripper"]) / 100.0
+        target_opening = float(self.state["gripper"])
         start_opening = (self._opening if self._opening is not None
                          else self.cfg.gripper_opening)
         # Animating a pose the arm is already holding would just burn a second

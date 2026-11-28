@@ -206,8 +206,9 @@ class DumERuntimeTests(unittest.TestCase):
         self.assertEqual(shared["joint2"], (-150.0, 150.0))
         self.assertEqual(shared["joint3"], (-120.0, 120.0))
         self.assertEqual(shared["gripper_roll"], (-180.0, 180.0))
-        self.assertEqual(brain.JOINT_RANGES, {**shared, "gripper": (0, 100)})
-        self.assertEqual(dume.JOINT_RANGES, {**shared, "gripper": (0, 100)})
+        self.assertEqual(shared["gripper"], (0.0, 1.0))
+        self.assertEqual(brain.JOINT_RANGES, shared)
+        self.assertEqual(dume.JOINT_RANGES, shared)
         self.assertEqual(movement_arm.JOINT_LIMITS, shared)
         self.assertEqual(
             (dume.CONFIG.l0, dume.CONFIG.l1, dume.CONFIG.l2,
@@ -239,7 +240,7 @@ class DumERuntimeTests(unittest.TestCase):
             "joint2": -60.25,
             "joint3": -30,
             "gripper_roll": 135,
-            "gripper": 75.5,
+            "gripper": 0.755,
         }
         with tempfile.TemporaryDirectory() as directory:
             mind_state = Path(directory) / "mind" / "robot_state.json"
@@ -273,7 +274,7 @@ class DumERuntimeTests(unittest.TestCase):
             "joint2": -80,
             "joint3": -35,
             "gripper_roll": 0,
-            "gripper": 25,
+            "gripper": 0.25,
         }
         with tempfile.TemporaryDirectory() as directory:
             mind_state = Path(directory) / "mind" / "robot_state.json"

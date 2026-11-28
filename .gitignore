@@ -18,6 +18,9 @@ mind/dum-e-qwen3-merged/
 # the real architecture and flags the stale sub-docs.
 explain.txt
 
+# MediaPipe Tasks hand model, downloaded and cached on first gesture run.
+vision/hand_landmarker.task
+
 # Runtime state written by the app on every run. Machine-specific, not source.
 mind/robot_state.json
 mind/robot_command.json

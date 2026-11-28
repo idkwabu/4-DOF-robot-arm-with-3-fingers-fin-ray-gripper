@@ -120,7 +120,7 @@ fprintf('Saved the configured live model: %s\n', liveModelFile);
 
 open_system(model);
 fprintf(['Starting one continuous Simscape run; DUM-E poses are sampled from:\n%s\n' ...
-    'Gripper 0-100%% maps to the v2 servo range %.1f to %.1f degrees.\n' ...
+    'Gripper 0-1 maps to the v2 servo range %.1f to %.1f degrees.\n' ...
     'The original CAD gripper closures are preserved and the servo drives the linkage.\n' ...
     'Simulation waits between poses and paces each move for visible animation over %.2f simulated seconds.\n' ...
     'Gravity is disabled for stable live pose tracking.\n' ...
@@ -403,7 +403,7 @@ if ~exist('state', 'var') || isempty(state)
         'Could not read DUM-E pose file %s: %s', stateFile, lastError.message);
 end
 fields = {'base','joint1','joint2','joint3','gripper_roll','gripper'};
-ranges = [-180 180; -90 90; -150 150; -120 120; -180 180; 0 100];
+ranges = [-180 180; -90 90; -150 150; -120 120; -180 180; 0 1];
 values = zeros(1, numel(fields));
 if ~isstruct(state) || ~isscalar(state)
     error('DumePose:InvalidState', 'DUM-E pose must be a JSON object.');
@@ -411,16 +411,24 @@ end
 for k = 1:numel(fields)
     name = fields{k};
     if ~isfield(state, name) || ~isnumeric(state.(name)) || ...
-            ~isscalar(state.(name)) || ~isfinite(state.(name)) || ...
-            state.(name) < ranges(k,1) || state.(name) > ranges(k,2)
+            ~isscalar(state.(name)) || ~isfinite(state.(name))
         error('DumePose:InvalidJoint', ...
             'DUM-E pose has an invalid or out-of-range "%s" value.', name);
     end
-    values(k) = state.(name);
+    value = state.(name);
+    % Older state files stored the opening as 0..100.
+    if k == numel(fields) && value > 1
+        value = value / 100;
+    end
+    if value < ranges(k,1) || value > ranges(k,2)
+        error('DumePose:InvalidJoint', ...
+            'DUM-E pose has an invalid or out-of-range "%s" value.', name);
+    end
+    values(k) = value;
 end
 armPoseDeg = values(1:5) .* [-1 1 1 1 1] + [0 -90 0 0 0];
 gripperServoDeg = gripperClosedDeg + ...
-    (values(6)/100)*(gripperOpenDeg-gripperClosedDeg);
+    values(6)*(gripperOpenDeg-gripperClosedDeg);
 pose = deg2rad([armPoseDeg gripperServoDeg]).';
 end
 

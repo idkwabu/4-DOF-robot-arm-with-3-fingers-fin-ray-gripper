@@ -5,7 +5,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR.parent))
-from robot_contract import JOINT_LIMITS
+from robot_contract import JOINT_LIMITS, normalize_gripper_value
 
 MODEL_PATH = BASE_DIR / "dum-e-qwen3-merged"
 COMMAND_FILE = BASE_DIR / "robot_command.json"
@@ -14,10 +14,10 @@ PROMPT_FILE = BASE_DIR / "system_prompt.txt"
 
 DEFAULT_STATE = {
     "base": 90, "joint1": 90, "joint2": -60, "joint3": -60,
-    "gripper_roll": 0, "gripper": 50,
+    "gripper_roll": 0, "gripper": 0.5,
 }
 ALL_JOINTS = tuple(DEFAULT_STATE)
-JOINT_RANGES = {**JOINT_LIMITS, "gripper": (0, 100)}
+JOINT_RANGES = dict(JOINT_LIMITS)
 
 DIRECTION_PRESETS = {
     "up": {"joint1": 60, "joint2": -30, "joint3": 0},
@@ -120,7 +120,7 @@ LOWER_VERB = re.compile(r"\b(?:lower|drop|descend|sink)\b", re.IGNORECASE)
 EXPLICIT_TARGET = re.compile(
     r"\b(gripper\s+roll|tool\s+roll|wrist\s+roll|roll|joint\s*[1234]|j[1-4]|base|"
     r"gripper|fingers?|hand|first|second|third|fourth|1st|2nd|3rd|4th)\b"
-    r"[^.\n\d-]{0,20}(-?\d+)\b",
+    r"[^.\n\d-]{0,20}(-?\d+(?:\.\d+)?)\b",
     re.IGNORECASE,
 )
 STOP_PHRASES = frozenset({
@@ -280,8 +280,13 @@ def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _in_range(value, lo: int, hi: int) -> bool:
+def _in_range(value, lo: float, hi: float) -> bool:
     return _is_number(value) and lo <= value <= hi
+
+
+def _normalized_state_value(joint: str, value):
+    """Convert legacy gripper percentages before range validation."""
+    return normalize_gripper_value(value) if joint == "gripper" else value
 
 
 def _number(value: float) -> float | int:
@@ -313,7 +318,7 @@ def absolute_command(command: dict) -> dict:
     state = load_state()
     absolute = {"action": command["action"], "direction": command["direction"]}
     for joint in ALL_JOINTS:
-        value = command.get(joint)
+        value = _normalized_state_value(joint, command.get(joint))
         absolute[joint] = value if _in_range(value, *JOINT_RANGES[joint]) else state[joint]
     return absolute
 
@@ -344,7 +349,7 @@ def load_state() -> dict:
         return DEFAULT_STATE.copy()
     state = DEFAULT_STATE.copy()
     for joint in ALL_JOINTS:
-        value = stored.get(joint)
+        value = _normalized_state_value(joint, stored.get(joint))
         if _in_range(value, *JOINT_RANGES[joint]):
             state[joint] = value
     return state
@@ -372,7 +377,7 @@ def save_state(command: dict) -> None:
         return
     state = load_state()
     for joint in ALL_JOINTS:
-        value = command.get(joint)
+        value = _normalized_state_value(joint, command.get(joint))
         # A null or unusable angle keeps the remembered one, so the pose on
         # disk only ever moves to a value the arm can actually hold.
         if _in_range(value, *JOINT_RANGES[joint]):
@@ -391,7 +396,10 @@ def resolve_command(action: str, direction: str = "default", overrides: dict | N
     elif action == "turn" and direction == "default":
         command["base"] = MIDDLE_BASE
     if overrides:
-        command.update({joint: overrides[joint] for joint in ALL_JOINTS if joint in overrides})
+        command.update({
+            joint: _normalized_state_value(joint, overrides[joint])
+            for joint in ALL_JOINTS if joint in overrides
+        })
     return command
 
 
@@ -574,6 +582,7 @@ def parse_explicit_values(prompt: str) -> dict:
         if target not in ALL_JOINTS:
             continue
         value = float(match.group(2))
+        value = _normalized_state_value(target, value)
         if _in_range(value, *JOINT_RANGES[target]):
             overrides[target] = _number(value)
     both = re.search(
@@ -595,18 +604,18 @@ GRIPPER_GESTURE = re.compile(
     re.IGNORECASE,
 )
 GRIPPER_AMOUNT = re.compile(
-    r"\b(?:gripper|fingers?|hand)\b[^.\n\d-]{0,20}(-?\d+)\b"
-    r"|\b(\d+)\s*(?:percent|%)\b",
+    r"\b(?:gripper|fingers?|hand)\b[^.\n\d-]{0,20}(-?\d+(?:\.\d+)?)\b"
+    r"|\b(\d+(?:\.\d+)?)\s*(?:percent|%)\b",
     re.IGNORECASE,
 )
 
 
 GRIPPER_HALF = re.compile(r"\bhalf(?:way)?\b")
 GRIPPER_VALUES = (
-    (re.compile(r"\b(?:gently|softly)\b"), 30),
-    (re.compile(r"\b(?:open|unclench|release|let\s+go|drop)\b"), 100),
-    (re.compile(r"\b(?:close|closed|clench|squeeze|fist|firmly)\b"), 0),
-    (re.compile(r"\b(?:grip|grab|hold)\b"), 15),
+    (re.compile(r"\b(?:gently|softly)\b"), 0.3),
+    (re.compile(r"\b(?:open|unclench|release|let\s+go|drop)\b"), 1.0),
+    (re.compile(r"\b(?:close|closed|clench|squeeze|fist|firmly)\b"), 0.0),
+    (re.compile(r"\b(?:grip|grab|hold)\b"), 0.15),
 )
 
 
@@ -619,12 +628,13 @@ def gripper_from_prompt(prompt: str) -> float | None:
     amount = GRIPPER_AMOUNT.search(normalized)
     if amount:
         value = float(next(group for group in amount.groups() if group is not None))
+        value = normalize_gripper_value(value)
         if _in_range(value, *JOINT_RANGES["gripper"]):
             return _number(value)
     # "halfway" is only a gripper value when the gripper is actually named;
     # the rest of the gestures mean the gripper on their own.
     if GRIPPER_NOUN.search(prompt) and GRIPPER_HALF.search(normalized):
-        return 50
+        return 0.5
     for pattern, value in GRIPPER_VALUES:
         if pattern.search(normalized):
             return value

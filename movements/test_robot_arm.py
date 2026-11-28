@@ -31,6 +31,7 @@ class RobotArmFacadeTests(unittest.TestCase):
                 "joint3": (-120.0, 120.0),
                 "joint4": (-180.0, 180.0),
                 "gripper_roll": (-180.0, 180.0),
+                "gripper": (0.0, 1.0),
             },
         )
 

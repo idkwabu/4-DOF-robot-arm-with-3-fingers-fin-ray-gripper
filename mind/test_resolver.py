@@ -106,10 +106,10 @@ def test_no_op_is_rejected():
 
 
 def test_overrides_win_over_presets():
-    command = mind.resolve_command("move", "left", {"base": 45, "gripper": 100})
+    command = mind.resolve_command("move", "left", {"base": 45, "gripper": 1})
     check("explicit base overrides the left preset", angles(command),
           {"base": 45, "joint1": None, "joint2": None, "joint3": None,
-           "gripper_roll": None, "gripper": 100})
+           "gripper_roll": None, "gripper": 1})
     check_true("overridden left is still valid", mind.is_valid_command(command))
     check("turn plus a vertical joint becomes move", mind.coerce_action("turn", {"joint2": 30}), "move")
     check("turn without a vertical joint stays turn", mind.coerce_action("turn", {"base": 10}), "turn")
@@ -125,7 +125,7 @@ def test_validation_rejects():
     check_true("joint2 above its range is rejected", not mind.is_valid_command(mutate(joint2=200)))
     check_true("negative base inside signed yaw range is accepted", mind.is_valid_command(mutate(base=-5)))
     check_true("base below signed yaw range is rejected", not mind.is_valid_command(mutate(base=-181)))
-    check_true("gripper above 100 is rejected", not mind.is_valid_command(mutate(gripper=150)))
+    check_true("gripper above 1 is rejected", not mind.is_valid_command(mutate(gripper=1.5)))
     check_true("joint1 above 90 is rejected", not mind.is_valid_command(mutate(joint1=91)))
     check_true("joint1 below -90 is rejected", not mind.is_valid_command(mutate(joint1=-91)))
     check_true("joint3 above 120 is rejected", not mind.is_valid_command(mutate(joint3=121)))
@@ -141,7 +141,7 @@ def test_validation_rejects():
     check_true("up may not move the base", not mind.is_valid_command({**mind.resolve_command("move", "up"), "base": 45}))
     check_true("down may not move the base", not mind.is_valid_command({**mind.resolve_command("move", "down"), "base": 45}))
     check_true("left may not move the joints", not mind.is_valid_command({**mind.resolve_command("move", "left"), "joint2": 10}))
-    check_true("a turn may still open the gripper", mind.is_valid_command(mind.resolve_command("turn", "left", {"gripper": 100})))
+    check_true("a turn may still open the gripper", mind.is_valid_command(mind.resolve_command("turn", "left", {"gripper": 1})))
     check_true("a bool is not an angle", not mind.is_valid_command(mutate(base=True)))
     check_true("a string is not an angle", not mind.is_valid_command(mutate(base="180")))
 
@@ -165,23 +165,23 @@ def test_local_parser():
         ("down-middle", {"action": "move", "direction": "down-middle", "base": 90, "joint1": 60, "joint2": -90, "joint3": -60, "gripper": None}),
         ("move up and to the left", {"action": "move", "direction": "up-left", "base": 135, "joint1": 60, "joint2": -30, "joint3": 0, "gripper": None}),
         ("Go down right", {"action": "move", "direction": "down-right", "base": 45, "joint1": 60, "joint2": -90, "joint3": -60, "gripper": None}),
-        ("open the gripper", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 100}),
+        ("open the gripper", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
         ("close the hand", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0}),
-        ("open the gripper halfway", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 50}),
-        ("Open the fingers 75 percent", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 75}),
+        ("open the gripper halfway", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.5}),
+        ("Open the fingers 75 percent", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.75}),
         ("rotate the base to ninety degrees", {"action": "turn", "direction": "default", "base": 90, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Move the base to 135", {"action": "turn", "direction": "default", "base": 135, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("set joint two to minus sixty", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": -60, "joint3": None, "gripper": None}),
-        ("Put J1 at 60, J2 at 30, and open the fingers", {"action": "move", "direction": "default", "base": None, "joint1": 60, "joint2": 30, "joint3": None, "gripper": 100}),
+        ("Put J1 at 60, J2 at 30, and open the fingers", {"action": "move", "direction": "default", "base": None, "joint1": 60, "joint2": 30, "joint3": None, "gripper": 1}),
         ("set both joints to zero", {"action": "move", "direction": "default", "base": None, "joint1": 0, "joint2": 0, "joint3": 0, "gripper": None}),
-        ("turn left and open the gripper", {"action": "turn", "direction": "left", "base": 135, "joint1": None, "joint2": None, "joint3": None, "gripper": 100}),
+        ("turn left and open the gripper", {"action": "turn", "direction": "left", "base": 135, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
         ("stop", {"action": "stop", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Freeze", {"action": "stop", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Grip firmly", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0}),
-        ("Release the object", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 100}),
-        ("Let go", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 100}),
-        ("Hold on", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 15}),
-        ("Squeeze gently", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 30}),
+        ("Release the object", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
+        ("Let go", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
+        ("Hold on", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.15}),
+        ("Squeeze gently", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.3}),
         ("Make a fist", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0}),
         ("Rotate the base halfway", {"action": "turn", "direction": "middle", "base": 90, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Go ahead and turn left", {"action": "turn", "direction": "left", "base": 135, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
@@ -197,8 +197,9 @@ def test_local_parser():
         ("Rotate the base to one hundred and thirty five degrees", {"action": "turn", "direction": "default", "base": 135, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Turn the base to one hundred twenty", {"action": "turn", "direction": "default", "base": 120, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Set joint three to minus thirty and close the gripper", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": -30, "gripper": 0}),
-        ("Move the first joint to 90 and the second to 90, fingers 25 percent open", {"action": "move", "direction": "default", "base": None, "joint1": 90, "joint2": 90, "joint3": None, "gripper": 25}),
-        ("Move the arm to base 45, joint1 60, joint2 30, gripper 50", {"action": "move", "direction": "default", "base": 45, "joint1": 60, "joint2": 30, "joint3": None, "gripper": 50}),
+        ("Move the first joint to 90 and the second to 90, fingers 25 percent open", {"action": "move", "direction": "default", "base": None, "joint1": 90, "joint2": 90, "joint3": None, "gripper": 0.25}),
+        ("Move the arm to base 45, joint1 60, joint2 30, gripper 50", {"action": "move", "direction": "default", "base": 45, "joint1": 60, "joint2": 30, "joint3": None, "gripper": 0.5}),
+        ("set the gripper to 0.5", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.5}),
     ]
     for prompt, expected in cases:
         command = mind.build_local_command(prompt)
@@ -437,37 +438,41 @@ def test_state_handling():
         original = mind.STATE_FILE
         mind.STATE_FILE = Path(tmp) / "robot_state.json"
         try:
-            mind._write_json(mind.STATE_FILE, {"base": 45, "joint1": 45, "joint2": 30, "joint3": 30, "gripper_roll": 0, "gripper": 25})
-            check("state loads", mind.load_state(), {"base": 45, "joint1": 45, "joint2": 30, "joint3": 30, "gripper_roll": 0, "gripper": 25})
+            mind._write_json(mind.STATE_FILE, {"base": 45, "joint1": 45, "joint2": 30, "joint3": 30, "gripper_roll": 0, "gripper": 0.25})
+            check("state loads", mind.load_state(), {"base": 45, "joint1": 45, "joint2": 30, "joint3": 30, "gripper_roll": 0, "gripper": 0.25})
 
+            mind._write_json(mind.STATE_FILE, {"gripper": 100})
+            check("legacy gripper percentages load as fractions", mind.load_state()["gripper"], 1)
+
+            mind._write_json(mind.STATE_FILE, {"base": 45, "joint1": 45, "joint2": 30, "joint3": 30, "gripper_roll": 0, "gripper": 0.25})
             mind.save_state(mind.resolve_command("turn", "left"))
-            check("turn left only moves the base", mind.load_state(), {"base": 135, "joint1": 45, "joint2": 30, "joint3": 30, "gripper_roll": 0, "gripper": 25})
+            check("turn left only moves the base", mind.load_state(), {"base": 135, "joint1": 45, "joint2": 30, "joint3": 30, "gripper_roll": 0, "gripper": 0.25})
 
             mind.save_state(mind.resolve_command("tilt", "up"))
-            check("tilt up keeps the base and gripper", mind.load_state(), {"base": 135, "joint1": 60, "joint2": -30, "joint3": 0, "gripper_roll": 0, "gripper": 25})
+            check("tilt up keeps the base and gripper", mind.load_state(), {"base": 135, "joint1": 60, "joint2": -30, "joint3": 0, "gripper_roll": 0, "gripper": 0.25})
 
-            mind.save_state(mind.resolve_command("move", "default", {"gripper": 100}))
-            check("a gripper move leaves the angles alone", mind.load_state(), {"base": 135, "joint1": 60, "joint2": -30, "joint3": 0, "gripper_roll": 0, "gripper": 100})
+            mind.save_state(mind.resolve_command("move", "default", {"gripper": 1}))
+            check("a gripper move leaves the angles alone", mind.load_state(), {"base": 135, "joint1": 60, "joint2": -30, "joint3": 0, "gripper_roll": 0, "gripper": 1})
 
             mind.save_state(mind.resolve_command("stop"))
-            check("stop never moves the arm", mind.load_state(), {"base": 135, "joint1": 60, "joint2": -30, "joint3": 0, "gripper_roll": 0, "gripper": 100})
+            check("stop never moves the arm", mind.load_state(), {"base": 135, "joint1": 60, "joint2": -30, "joint3": 0, "gripper_roll": 0, "gripper": 1})
 
             mind.save_state(mind.resolve_command("home"))
             check("home resets everything", mind.load_state(), dict(mind.DEFAULT_STATE))
 
-            mind._write_json(mind.STATE_FILE, {"base": None, "joint1": 90, "joint2": -60, "joint3": -60, "gripper": 50})
+            mind._write_json(mind.STATE_FILE, {"base": None, "joint1": 90, "joint2": -60, "joint3": -60, "gripper": 0.5})
             check("a null in the state file falls back to defaults", mind.load_state(), dict(mind.DEFAULT_STATE))
 
-            mind._write_json(mind.STATE_FILE, {"base": 900, "joint1": 90, "joint2": -60, "joint3": -60, "gripper": 50})
+            mind._write_json(mind.STATE_FILE, {"base": 900, "joint1": 90, "joint2": -60, "joint3": -60, "gripper": 0.5})
             check("an out of range state falls back to defaults", mind.load_state(), dict(mind.DEFAULT_STATE))
 
-            mind._write_json(mind.STATE_FILE, {"base": 135, "joint1": "high", "joint2": 30, "joint3": -90, "gripper": 25})
+            mind._write_json(mind.STATE_FILE, {"base": 135, "joint1": "high", "joint2": 30, "joint3": -90, "gripper": 0.25})
             check("one bad joint does not erase the rest of the pose", mind.load_state(),
-                  {"base": 135, "joint1": 90, "joint2": 30, "joint3": -90, "gripper_roll": 0, "gripper": 25})
+                  {"base": 135, "joint1": 90, "joint2": 30, "joint3": -90, "gripper_roll": 0, "gripper": 0.25})
 
             mind._write_json(mind.STATE_FILE, {"base": 0, "joint2": 45})
             check("absent keys default one joint at a time", mind.load_state(),
-                  {"base": 0, "joint1": 90, "joint2": 45, "joint3": -60, "gripper_roll": 0, "gripper": 50})
+                  {"base": 0, "joint1": 90, "joint2": 45, "joint3": -60, "gripper_roll": 0, "gripper": 0.5})
 
             mind.STATE_FILE.write_text("[1, 2, 3]", encoding="utf-8")
             check("a state file that is not an object falls back to defaults", mind.load_state(), dict(mind.DEFAULT_STATE))
@@ -537,7 +542,7 @@ def test_the_first_state_is_never_null():
                              "joint1": None, "joint2": 9999, "joint3": None, "gripper": None})
             check("nulls and out of range angles are refused", mind.load_state(),
                   {"base": 90, "joint1": 90, "joint2": -60, "joint3": -60,
-                   "gripper_roll": 0, "gripper": 50})
+                   "gripper_roll": 0, "gripper": 0.5})
         finally:
             mind.STATE_FILE = original
 
@@ -555,7 +560,7 @@ def test_state_survives_a_realistic_session():
                 mind.save_state(command)
             check("the arm never loses a joint to null", mind.load_state(),
                   {"base": 45, "joint1": 60, "joint2": -90, "joint3": -60,
-                   "gripper_roll": 0, "gripper": 100})
+                   "gripper_roll": 0, "gripper": 1})
             check("every state value is a real number", all(mind._in_range(mind.load_state()[j], *mind.JOINT_RANGES[j]) for j in mind.ALL_JOINTS), True)
         finally:
             mind.STATE_FILE = original
@@ -569,7 +574,7 @@ def test_command_file_never_holds_a_null():
         mind.COMMAND_FILE = Path(tmp) / "robot_command.json"
         try:
             mind._write_json(mind.STATE_FILE, {"base": 15, "joint1": 30, "joint2": 45,
-                                              "joint3": -75, "gripper": 20})
+                                              "joint3": -75, "gripper": 0.2})
             for action in sorted(mind.ALL_ACTIONS):
                 for direction in sorted(mind.ALL_DIRECTION_VALUES):
                     command = mind.resolve_command(action, direction)
@@ -587,12 +592,12 @@ def test_command_file_never_holds_a_null():
                                "null" not in mind.COMMAND_FILE.read_text(encoding="utf-8"))
             # a remembered pose fills in whatever the command left out
             mind._write_json(mind.STATE_FILE, {"base": 15, "joint1": 30, "joint2": 45,
-                                              "joint3": -75, "gripper": 20})
+                                              "joint3": -75, "gripper": 0.2})
             mind.save_command(mind.resolve_command("turn", "left"))
             check("an untouched joint keeps the remembered angle",
                   json.loads(mind.COMMAND_FILE.read_text(encoding="utf-8")),
                   {"action": "turn", "direction": "left", "base": 135, "joint1": 30,
-                   "joint2": 45, "joint3": -75, "gripper_roll": 0, "gripper": 20})
+                   "joint2": 45, "joint3": -75, "gripper_roll": 0, "gripper": 0.2})
         finally:
             mind.STATE_FILE, mind.COMMAND_FILE = original_state, original_command
 
@@ -615,7 +620,7 @@ def test_the_first_command_starts_from_home():
             check("the first command inherits home for the joints it omits",
                   json.loads(mind.COMMAND_FILE.read_text(encoding="utf-8")),
                   {"action": "turn", "direction": "right", "base": 45, "joint1": 90,
-                   "joint2": -60, "joint3": -60, "gripper_roll": 0, "gripper": 50})
+                   "joint2": -60, "joint3": -60, "gripper_roll": 0, "gripper": 0.5})
             # a corrupt memory still yields a complete pose, never a null
             mind._write_json(mind.STATE_FILE, "{not json at all")
             mind.save_command(mind.resolve_command("move", "up"))

@@ -90,7 +90,7 @@ def _persist_pose(angles: ra.JointAngles, opening: Optional[float],
         "joint2": angles.joint2,
         "joint3": angles.joint3,
         "gripper_roll": angles.gripper_roll,
-        "gripper": 100.0 * effective_opening,
+        "gripper": float(effective_opening),
     }
     _write_state(MIND_STATE_FILE, state)
     _write_state(ROOT_STATE_FILE, state)

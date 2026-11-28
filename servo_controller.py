@@ -7,13 +7,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from robot_contract import JOINT_LIMITS
+from robot_contract import JOINT_LIMITS, normalize_gripper_value
 
 
-JOINT_RANGES = {
-    **JOINT_LIMITS,
-    "gripper": (0.0, 100.0),
-}
+JOINT_RANGES = dict(JOINT_LIMITS)
 JOINTS = ("base", "joint1", "joint2", "joint3", "gripper_roll", "gripper")
 DEFAULT_STATE_FILE = Path(__file__).resolve().parent / "robot_state.json"
 
@@ -34,6 +31,11 @@ def load_servo_positions(path: Path) -> tuple[int, ...]:
             value = state.get(joint, 0 if joint == "gripper_roll" else None)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{path}: {joint} must be a number.")
+        if joint == "gripper":
+            normalized = normalize_gripper_value(value)
+            if normalized is None:
+                raise ValueError(f"{path}: gripper={value} is outside 0..1.")
+            value = normalized
         minimum, maximum = JOINT_RANGES[joint]
         if not minimum <= value <= maximum:
             raise ValueError(

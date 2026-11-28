@@ -14,7 +14,7 @@ class ServoControllerTests(unittest.TestCase):
             "joint2": 0,
             "joint3": 120,
             "gripper_roll": -180,
-            "gripper": 100,
+            "gripper": 1.0,
         }
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "robot_state.json"
@@ -32,7 +32,7 @@ class ServoControllerTests(unittest.TestCase):
             "joint2": 0,
             "joint3": 0,
             "gripper_roll": 180.1,
-            "gripper": 50,
+            "gripper": 0.5,
         }
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "robot_state.json"
@@ -47,7 +47,7 @@ class ServoControllerTests(unittest.TestCase):
             "joint1": 0,
             "joint2": 0,
             "joint3": 0,
-            "gripper": 50,
+            "gripper": 0.5,
         }
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "robot_state.json"
@@ -57,6 +57,40 @@ class ServoControllerTests(unittest.TestCase):
                 servo_controller.load_servo_positions(path),
                 (90, 90, 90, 90, 90, 90),
             )
+
+    def test_legacy_gripper_percentage_is_normalized(self):
+        state = {
+            "base": 0,
+            "joint1": 0,
+            "joint2": 0,
+            "joint3": 0,
+            "gripper_roll": 0,
+            "gripper": 100,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "robot_state.json"
+            path.write_text(json.dumps(state), encoding="utf-8")
+
+            self.assertEqual(
+                servo_controller.load_servo_positions(path),
+                (90, 90, 90, 90, 90, 180),
+            )
+
+    def test_out_of_range_gripper_is_rejected(self):
+        state = {
+            "base": 0,
+            "joint1": 0,
+            "joint2": 0,
+            "joint3": 0,
+            "gripper_roll": 0,
+            "gripper": 150,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "robot_state.json"
+            path.write_text(json.dumps(state), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "gripper"):
+                servo_controller.load_servo_positions(path)
 
 
 if __name__ == "__main__":

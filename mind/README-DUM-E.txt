@@ -54,7 +54,7 @@ Direction table
     middle / center      turn     90   -       -       -       -
     up-middle            move     90   120    -60     -30      -
     down-middle          move     90    60    -90     -60      -
-    home                 home     90    90    -60     -60      0   gripper 50
+    home                 home     90    90    -60     -60      0   gripper 0.5
     stop / status / help -        -      -      -       -       -       -
 
 A plain turn swings 45 degrees off the middle, and a diagonal turns exactly as
@@ -106,7 +106,8 @@ The first pose is the home state above, so a command that names only the base
 still arrives as a full set of six values.
 
 Ranges: base -180..180, shoulder/joint1 -90..90, elbow/joint2 -150..150,
-wrist/joint3 -120..120, gripper_roll -180..180, gripper opening 0..100.
+wrist/joint3 -120..120, gripper_roll -180..180, gripper opening 0..1
+(0 closed, 1 open). Legacy 0..100 values in old state files are normalized on read.
 
 Numbers are accepted as digits or words ("one hundred and thirty five" is
 135) and always win over the table.

@@ -782,6 +782,7 @@ JOINT_LIMITS = {
     "joint2":   (-150.0, 150.0),   # relative link-2 angle
     "joint3":   (-120.0, 120.0),   # wrist angle relative to the forearm
     "gripper_roll": (-180.0, 180.0), # gripper rotation about the tool axis
+    "gripper":  (0.0, 1.0),       # normalized opening: 0 closed, 1 open
 }
 ```
 
@@ -1163,7 +1164,7 @@ Configurable (one block at the top of `robot_arm.py`):
 | `FINGER_OPENING_DEG` | 30° | max swing of a finger off the tool axis |
 | `FINGER_CURL_DEG` | 60° | fixed inward curl of the rigid finger |
 | `GRIPPER_OPENING` | 1.0 | default opening (0 closed .. 1 open) |
-| `JOINT_LIMITS` | base ±180°, j1 ±90°, j2 ±150°, j3 ±120°, roll ±180° | shared ranges from `robot_contract.py` |
+| `JOINT_LIMITS` | base ±180°, j1 ±90°, j2 ±150°, j3 ±120°, roll ±180°, gripper 0..1 | shared ranges from `robot_contract.py` |
 | `POSITION_TOLERANCE_MM` | 0.1 | verification position bar |
 | `REACH_EPSILON_MM` / `MIN_D_SHARE_LIMIT` | 1e-9 | numerical slack/guards |
 

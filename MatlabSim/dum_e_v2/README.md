@@ -51,11 +51,12 @@ continuous transfer-function filters (position, velocity, acceleration); a
 sampled-and-held servo command loses the rod/finger constraints. The five arm
 joints keep their original direct command path.
 
-The GUI's gripper opening (`0..1`, written as `gripper: 0..100`) is mapped to
+The GUI's gripper opening (`gripper: 0..1`) is mapped to
 the servo range `0..59.3 deg`. That range was calibrated against the CAD
 mechanism: servo `0 deg` holds the fingers at `0 deg` (closed, matching the
 Python model), and servo `59.3 deg` gives about `30 deg` of finger swing,
-matching `FINGER_OPENING_DEG` in `movements/robot_arm.py`. Do not extend the
+matching `FINGER_OPENING_DEG` in `movements/robot_arm.py`. Legacy `gripper: 0..100`
+values in older state files are divided by 100 on read. Do not extend the
 servo below `0 deg` — the linkage reaches a singularity near `-60 deg` where
 one finger flips and the solver can fail and stop the simulation.
 
@@ -109,7 +110,7 @@ pose = deg2rad([armPoseDeg gripperServoDeg]).';
 | `joint2` | deg → rad | `elbow_pitch_joint` | direct q/qd/qdd |
 | `joint3` | deg → rad | `wrist_pitch_joint` | direct q/qd/qdd |
 | `gripper_roll` | deg → rad | `wrist_roll_joint` | direct q/qd/qdd |
-| `gripper` | `0..100` → `0..59.3 deg` → rad | `gripper_servo_pivot_joint` | **filtered** q/qd/qdd |
+| `gripper` | `0..1` → `0..59.3 deg` → rad | `gripper_servo_pivot_joint` | **filtered** q/qd/qdd |
 
 The `-90 deg` shift on `joint1` is why the runner overrides that joint's limits
 in the live model to `[-pi, 0] rad`; the URDF itself declares `[-pi/2, pi/2]`.

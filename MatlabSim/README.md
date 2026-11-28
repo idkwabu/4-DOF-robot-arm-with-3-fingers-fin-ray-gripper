@@ -126,7 +126,7 @@ There is no v3 AVI and no legacy model in `dum_e_v3/`.
 ```text
 Dum-E.py (Python GUI)
         |
-        | writes six validated values (degrees / 0..100)
+        | writes six validated values (degrees / 0..1)
         v
 robot_state.json  <------------------- read at 50 Hz by the S-function
         |
@@ -168,7 +168,7 @@ finite and inside its expected range:
 | `joint2` | `-150..150` deg | `elbow_pitch_joint` | `elbow_pitch` | unchanged |
 | `joint3` | `-120..120` deg | `wrist_pitch_joint` | `wrist_pitch` | unchanged |
 | `gripper_roll` | `-180..180` deg | `wrist_roll_joint` | `wrist_roll` | unchanged |
-| `gripper` | `0..100` | `gripper_servo_pivot_joint` | `gripper_slide` | see below |
+| `gripper` | `0..1` | `gripper_servo_pivot_joint` | `gripper_slide` | see below |
 
 In code the first five are:
 
@@ -183,8 +183,10 @@ limits in the live model to `[-pi, 0]` rad, even though the URDF declares
 
 Gripper mapping:
 
-- **v2:** `gripper = 0..100` → servo `0..59.3 deg` → radians.
-- **v3:** `gripper = 0..100` → slider `-0.009..0.010 m` (i.e. `-9..10 mm`).
+- **v2:** `gripper = 0..1` → servo `0..59.3 deg` → radians.
+- **v3:** `gripper = 0..1` → slider `-0.009..0.010 m` (i.e. `-9..10 mm`).
+
+Older state files that used `gripper = 0..100` are divided by 100 on read.
 
 The file is read with up to five attempts, 10 ms apart, to survive a transient
 lock or partial write while the GUI is rewriting it.
@@ -356,7 +358,7 @@ singular whenever the servo moved.
 Calibration notes from the v2 README:
 
 - GUI `gripper = 0` → servo `0 deg` → fingers closed, matching the Python model.
-- GUI `gripper = 100` → servo `59.3 deg` → about `30 deg` finger swing, matching
+- GUI `gripper = 1` → servo `59.3 deg` → about `30 deg` finger swing, matching
   `FINGER_OPENING_DEG` in `movements/robot_arm.py`.
 - Do **not** drive the servo below `0 deg`; the linkage approaches a singularity
   near `-60 deg` where a finger flips and the solver can fail.
@@ -392,7 +394,7 @@ clean-source check is slightly stricter: it verifies the closure blocks really
 are `sm_lib/Joints/Spherical Joint` references.
 
 The slider limits come from Fusion (converted cm → m) and map directly from
-GUI `gripper = 0..100` to `-9..10 mm`.
+GUI `gripper = 0..1` to `-9..10 mm`.
 
 ---
 
