@@ -959,9 +959,11 @@ mandatory: every non-Home pose satisfies
 95–620 mm annulus. A direct down hover is only valid to 507.54 mm at 190 mm
 height, so far picks hover at 500 mm along the same azimuth and descend
 diagonally to the exact grasp point with the tool still vertical. The grasp
-itself reaches to 625.60 mm for a 40 mm ball. Runs use 228 frames (~3.6 s) with
-mirroring off, or 328 frames (~5.2 s) with mirroring on to keep the 0.2 s servo
-settle time. Full derivations are in
+itself reaches to 625.60 mm for a 40 mm ball. Runs use the shared 60-frame
+eased interpolation, wall-clock paced at 16 ms: 552 frames (~8.8 s) with
+mirroring off, or 652 frames (~10.4 s) with mirroring on to keep the 0.2 s servo
+settle time. A slow redraw skips display frames rather than stretching the run,
+while all ten waypoint writes are still processed in order. Full derivations are in
 `pick_place_demo/pick_place_calculations.md`.
 
 The arm also decides its own wrist twist. `world_aligned_roll()` computes, from

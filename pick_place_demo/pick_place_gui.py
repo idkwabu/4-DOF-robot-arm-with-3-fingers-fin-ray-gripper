@@ -50,10 +50,10 @@ ZONES = (pp.DROP_ZONE,)  # Only the green drop tray is a drawn region.
 HOME_OPENING = pp.HOME_OPENING
 RANDOM_INSET_MM = 5.0
 
-# Simulation-only runs do not need samples for a servo to follow.  Twenty-four
-# eased samples per move give about 0.37 s per transition at 16 ms; two arrival
-# frames let each waypoint read clearly without returning to the old 10 s run.
-PICK_PLACE_FRAMES_PER_MOVE = 24
+# Use the same dense, eased interpolation as the main visualization.  The
+# controller paces these samples by wall clock, so extra samples improve
+# smoothness without changing the 16 ms tick cadence.
+PICK_PLACE_FRAMES_PER_MOVE = ra.VIZ_ANIM_FRAMES
 FAST_DWELL_FRAMES = 2
 # Keep the original 0.2 s settle time when mirroring to hardware.
 SERVO_DWELL_FRAMES = max(
@@ -326,7 +326,8 @@ class PickPlaceController:
         self.rng = random.Random()
         self.running = False
         self.after_job: str | None = None
-        self.next_tick_at: float | None = None
+        self.run_started_at: float | None = None
+        self.run_tick = 0
         self.frames: tuple[pp.Frame, ...] = ()
         self.waypoints: tuple[pp.Waypoint, ...] = ()
         self.frame_index = 0
@@ -344,7 +345,7 @@ class PickPlaceController:
         """Return ``(frames_per_move, dwell_frames)`` for the current run.
 
         Mirrored runs keep the servo settle time; simulation-only runs use a
-        single dwell frame so the state write still lands on every waypoint.
+        short dwell so each waypoint reads clearly and writes exactly once.
         """
         dwell = (
             SERVO_DWELL_FRAMES
@@ -493,7 +494,8 @@ class PickPlaceController:
         self.drop_point = None
         self.frames = ()
         self.frame_index = 0
-        self.next_tick_at = None
+        self.run_started_at = None
+        self.run_tick = 0
         self.ball_radius = pp.BALL_RADIUS_MM
         self.run_btn.configure(state="disabled")
         self.clear_btn.configure(state="disabled")
@@ -515,7 +517,8 @@ class PickPlaceController:
             return
         self.running = True
         self.frame_index = 0
-        self.next_tick_at = time.perf_counter()
+        self.run_started_at = time.perf_counter()
+        self.run_tick = 1
         self.run_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
         self.clear_btn.configure(state="disabled")
@@ -525,27 +528,47 @@ class PickPlaceController:
     def tick(self) -> None:
         if not self.running:
             return
-        if self.frame_index >= len(self.frames):
+        frame_count = len(self.frames)
+        if self.frame_index >= frame_count:
             self.finish("Sequence complete. Ball resting in the drop zone.")
             return
-        frame = self.frames[self.frame_index]
-        self.draw_frame(frame)
-        if frame.pose is not None:
-            try:
-                state = write_pose(frame.pose, bool(self.mirror_var.get()))
-            except (ValueError, OSError, RuntimeError) as exc:
-                self.stop(f"State write failed: {exc}")
-                return
-            if self.on_state_write is not None:
-                self.on_state_write(state)
-        self.frame_index += 1
-        # Schedule against an absolute cadence.  A slow redraw shortens the next
-        # delay instead of adding a full frame interval to every tick.  One
-        # frame is still processed per tick, so no waypoint write is skipped.
-        if self.next_tick_at is None:
-            self.next_tick_at = time.perf_counter()
-        self.next_tick_at += ra.VIZ_ANIM_FRAME_MS / 1000.0
-        delay_ms = max(0.0, (self.next_tick_at - time.perf_counter()) * 1000.0)
+        if self.run_started_at is None:
+            self.run_started_at = time.perf_counter()
+        now = time.perf_counter()
+        duration_ms = (frame_count - 1) * ra.VIZ_ANIM_FRAME_MS
+        elapsed_ms = max(0.0, (now - self.run_started_at) * 1000.0)
+        progress = (
+            min(1.0, elapsed_ms / duration_ms) if duration_ms > 0 else 1.0
+        )
+        index = min(int(progress * (frame_count - 1)), frame_count - 1)
+
+        self.draw_frame(self.frames[index])
+        # Wall-clock pacing can skip displayed frames after a slow redraw. Walk
+        # every crossed frame so each waypoint still writes exactly once.
+        while self.frame_index <= index:
+            frame = self.frames[self.frame_index]
+            if frame.pose is not None:
+                try:
+                    state = write_pose(frame.pose, bool(self.mirror_var.get()))
+                except (ValueError, OSError, RuntimeError) as exc:
+                    self.stop(f"State write failed: {exc}")
+                    return
+                if self.on_state_write is not None:
+                    self.on_state_write(state)
+            self.frame_index += 1
+
+        if index >= frame_count - 1:
+            self.finish("Sequence complete. Ball resting in the drop zone.")
+            return
+
+        # Aim at the next absolute tick, not "N ms after this draw finished".
+        # A slow redraw therefore skips a frame instead of stretching the run.
+        self.run_tick = max(self.run_tick, index + 1)
+        next_at = (
+            self.run_started_at
+            + self.run_tick * ra.VIZ_ANIM_FRAME_MS / 1000.0
+        )
+        delay_ms = max(0.0, (next_at - time.perf_counter()) * 1000.0)
         self.after_job = self.root.after(int(delay_ms), self.after_fired)
 
     def after_fired(self) -> None:
@@ -555,7 +578,8 @@ class PickPlaceController:
     def end_run(self, message: str, *, cancel_after: bool = False) -> None:
         """Shared teardown for completion, Stop, and state-write errors."""
         self.running = False
-        self.next_tick_at = None
+        self.run_started_at = None
+        self.run_tick = 0
         if cancel_after and self.after_job is not None:
             try:
                 self.root.after_cancel(self.after_job)

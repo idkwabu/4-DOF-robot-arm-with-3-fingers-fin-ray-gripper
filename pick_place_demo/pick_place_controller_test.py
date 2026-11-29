@@ -53,7 +53,33 @@ class _FakeTkRoot:
             self.jobs[job - 1] = None
 
 
+class _FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def set_ms(self, milliseconds: float) -> None:
+        self.now = milliseconds / 1000.0
+
+
 class SharedControllerTests(unittest.TestCase):
+    def run_to_completion(self, controller, root) -> int:
+        """Run a full sequence on a deterministic wall clock."""
+        clock = _FakeClock()
+        ticks = 0
+        with patch.object(gui.time, "perf_counter", clock):
+            controller.run()
+            while controller.running and root.jobs:
+                job = root.jobs.pop(0)
+                root.delays.pop(0)
+                ticks += 1
+                clock.set_ms(ticks * ra.VIZ_ANIM_FRAME_MS)
+                if job is not None:
+                    controller.after_fired()
+        return ticks
+
     def make_controller(self, config=CONFIG):
         root = _FakeTkRoot()
         map_figure, map_ax = gui.make_map_figure()
@@ -103,11 +129,9 @@ class SharedControllerTests(unittest.TestCase):
             return dict(pose)
 
         with patch.object(gui, "write_pose", side_effect=fake_write):
-            controller.run()
-            while controller.running and root.jobs:
-                job = root.jobs.pop(0)
-                if job is not None:
-                    controller.after_fired()
+            ticks = self.run_to_completion(controller, root)
+
+        self.assertEqual(ticks, len(controller.frames) - 1)
 
         self.assertEqual(controller.spawn_xy, (412.7, -87.3))
         self.assertNotEqual((controller.drop_point, controller.ball_radius),
@@ -178,11 +202,7 @@ class SharedControllerTests(unittest.TestCase):
             gui, "write_pose",
             side_effect=lambda pose, _mirror: writes.append(dict(pose)) or pose,
         ):
-            controller.run()
-            while controller.running and root.jobs:
-                job = root.jobs.pop(0)
-                if job is not None:
-                    controller.after_fired()
+            self.run_to_completion(controller, root)
 
         expected_keys = {
             "base", "joint1", "joint2", "joint3", "gripper_roll", "gripper"
@@ -210,8 +230,9 @@ class SharedControllerTests(unittest.TestCase):
             gui.ROOT_STATE_FILE, PROJECT_ROOT / "robot_state.json"
         )
 
-    def test_animation_timing_uses_balanced_pacing(self) -> None:
-        self.assertEqual(gui.PICK_PLACE_FRAMES_PER_MOVE, 24)
+    def test_animation_timing_uses_shared_interpolation(self) -> None:
+        self.assertEqual(gui.PICK_PLACE_FRAMES_PER_MOVE, ra.VIZ_ANIM_FRAMES)
+        self.assertEqual(gui.PICK_PLACE_FRAMES_PER_MOVE, 60)
         self.assertEqual(gui.FAST_DWELL_FRAMES, 2)
         self.assertEqual(gui.SERVO_DWELL_FRAMES, 12)
 
@@ -238,7 +259,7 @@ class SharedControllerTests(unittest.TestCase):
             1 + 10 * gui.FAST_DWELL_FRAMES
             + 9 * (gui.PICK_PLACE_FRAMES_PER_MOVE - 1)
         )
-        self.assertEqual(expected, 228)
+        self.assertEqual(expected, 552)
         self.assertEqual(len(controller.frames), expected)
         self.assertEqual(
             sum(frame.pose is not None for frame in controller.frames), 10
@@ -252,21 +273,32 @@ class SharedControllerTests(unittest.TestCase):
             1 + 10 * gui.SERVO_DWELL_FRAMES
             + 9 * (gui.PICK_PLACE_FRAMES_PER_MOVE - 1)
         )
-        self.assertEqual(expected, 328)
+        self.assertEqual(expected, 652)
         self.assertEqual(len(controller.frames), expected)
 
-    def test_slow_redraw_does_not_add_a_full_frame_interval(self) -> None:
+    def test_slow_redraw_skips_forward_but_keeps_waypoint_writes(self) -> None:
         controller, root, _, _, _ = self.make_controller()
         controller.select_spawn_point(400.0, -100.0)
+        writes = []
 
-        with patch.object(
-            gui, "write_pose", side_effect=lambda pose, _mirror: pose
-        ), patch.object(
-            gui.time, "perf_counter", side_effect=[0.0, 0.05]
-        ):
+        def fake_write(pose, mirror):
+            writes.append((dict(pose), mirror))
+            return dict(pose)
+
+        with patch.object(controller, "draw_frame") as draw_spy, \
+             patch.object(gui, "write_pose", side_effect=fake_write), \
+             patch.object(
+                 gui.time, "perf_counter", side_effect=[0.0, 0.05, 0.05]
+             ):
             controller.run()
 
-        self.assertEqual(root.delays, [0])
+        self.assertEqual(draw_spy.call_count, 2)
+        draw_spy.assert_called_with(controller.frames[3])
+        self.assertEqual(controller.frame_index, 4)
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(len(root.delays), 1)
+        self.assertGreaterEqual(root.delays[0], 0)
+        self.assertLess(root.delays[0], ra.VIZ_ANIM_FRAME_MS)
 
 
 class ActiveConfigTests(unittest.TestCase):
