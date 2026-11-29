@@ -224,7 +224,7 @@ Dum-E.py     mind/mind.py          <- language layer
 | `pick_place_demo/ball_pick_place_demo.py` | Thin standalone launcher for the shared pick-place controller. |
 | `pick_place_demo/pick_place_calculations.md` | Derivations for the ten poses, both reach annuli, down-wrist limits and roll selection. |
 | `view_limits.py` | Shared origin-anchored zoom and fixed 300 mm world-grid helper for every Tkinter arm simulator. |
-| `gui_widgets.py` | Shared Tk entry/spinbox/output widgets used by both desktop apps. |
+| `gui_widgets.py` | Shared Tk widgets, aligned grid builders, joint-value panels and lazy Tk/Matplotlib canvas setup used by the desktop apps. |
 | `movements/robot_arm_gui.py` | Tkinter + Matplotlib control panel for the above. |
 | `movements/robot_arm_2finger_gui.py` | Alternate kinematics GUI with two symmetric fingers; reuses the same arm model and dimensions. |
 
@@ -234,9 +234,9 @@ Dum-E.py     mind/mind.py          <- language layer
 parser, resolver, state files and model loader; `movements/robot_arm.py` owns the kinematics,
 animation interpolation and 3-D renderer; `movements/pick_place.py` owns the pure sequence;
 `pick_place_demo/pick_place_gui.py` owns the shared pick-place controller; `keyboard_control/` owns continuous
-jogging; `view_limits.py` owns the origin-anchored zoom; `gui_widgets.py` owns the small
-Tk widgets; `state_utils.py` owns the state-to-angles conversion; and `dume_compat.py` owns the
-legacy adapters.
+jogging; `view_limits.py` owns the origin-anchored zoom; `gui_widgets.py` owns the Tk widgets,
+aligned input grids and Matplotlib canvas setup; `state_utils.py` owns the state-to-angles
+conversion; and `dume_compat.py` owns the legacy adapters.
 
 Thin adapters live in `dume_compat.py` and are re-exported by `Dum-E.py` only where the old
 single-file API differs from the shared modules (for example the legacy `finger_count` config

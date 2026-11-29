@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import tkinter as tk
 from tkinter import ttk
-from typing import Optional
+from typing import Literal, Mapping, Optional, cast
 
 UI_FONT = ("Segoe UI", 9)
 VALUE_FONT = ("Consolas", 9)
@@ -19,6 +19,7 @@ JOINT_LABEL_WIDTH = 10
 JOINT_ENTRY_WIDTH = 8
 UI_PAD_X = 8
 UI_PAD_Y = 4
+JOINT_TOP_PAD = 8
 
 
 class _Output(ttk.Frame):
@@ -113,3 +114,202 @@ def _same_opening(a: Optional[float], b: Optional[float], tol: float = 1e-6) -> 
     if a is None or b is None:
         return a is b
     return abs(a - b) <= tol
+
+
+def grid_field(
+    parent,
+    name: str,
+    label: str,
+    default: str,
+    row: int,
+    column: int,
+    owner,
+    *,
+    limits: Optional[tuple[float, float]] = None,
+    columnspan: int = 1,
+    sticky: str = "w",
+    width: int = JOINT_ENTRY_WIDTH,
+    label_width: int = JOINT_LABEL_WIDTH,
+    font: Optional[tuple] = VALUE_FONT,
+    expand: bool = False,
+    top_pad_first_row: bool = False,
+) -> _Field:
+    """Grid a labelled field onto ``owner`` using the shared visual metrics."""
+    if limits is None:
+        field: _Field = _Field(
+            parent, label, default, width=width, pack=False,
+            label_width=label_width, font=font, expand=expand,
+        )
+    else:
+        field = _SpinField(parent, label, default, limits)
+    top = UI_PAD_Y + JOINT_TOP_PAD if top_pad_first_row and row == 0 else UI_PAD_Y
+    field.grid(
+        row=row, column=column, columnspan=columnspan, sticky=sticky,
+        padx=(0, UI_PAD_X), pady=(top, UI_PAD_Y),
+    )
+    setattr(owner, name, field)
+    return field
+
+
+def grid_joint_field(
+    parent, name: str, label: str, default: str,
+    limits: tuple[float, float], row: int, column: int, owner,
+    *, top_pad_first_row: bool = False,
+) -> _SpinField:
+    """Grid a bounded joint field; Dum-E's first row needs extra top padding."""
+    return cast(
+        _SpinField,
+        grid_field(
+            parent, name, label, default, row, column, owner, limits=limits,
+            top_pad_first_row=top_pad_first_row,
+        ),
+    )
+
+
+def grid_compact_field(
+    parent, name: str, label: str, default: str,
+    row: int, column: int, owner,
+    *,
+    limits: Optional[tuple[float, float]] = None,
+    columnspan: int = 1,
+    top_pad_first_row: bool = False,
+    sticky: str = "w",
+) -> _Field:
+    """Grid a target/roll field with the same metrics as the joint fields."""
+    return grid_field(
+        parent, name, label, default, row, column, owner, limits=limits,
+        columnspan=columnspan, sticky=sticky,
+        top_pad_first_row=top_pad_first_row,
+    )
+
+
+def grid_combo(
+    parent,
+    name: str,
+    label: str,
+    values: list[str] | tuple[str, ...],
+    default: str,
+    row: int,
+    column: int,
+    owner,
+    *,
+    width: int = 10,
+    label_width: int = 18,
+    font: Optional[tuple] = UI_FONT,
+    columnspan: int = 1,
+    sticky: str = "ew",
+    fill: Literal["none", "x", "y", "both"] = "x",
+    expand: bool = True,
+) -> ttk.Combobox:
+    """Grid a labelled combobox and expose it as ``owner.<name>``."""
+    cell = ttk.Frame(parent)
+    cell.grid(
+        row=row, column=column, columnspan=columnspan, sticky=sticky,
+        padx=(0, UI_PAD_X), pady=UI_PAD_Y,
+    )
+    ttk.Label(cell, text=label, width=label_width, anchor="w",
+              font=font or UI_FONT).pack(side="left")
+    combo = ttk.Combobox(cell, values=values, width=width,
+                         state="readonly", font=font or UI_FONT)
+    combo.set(default)
+    combo.pack(side="left", fill=fill, expand=expand)
+    setattr(owner, name, combo)
+    return combo
+
+
+def grid_compact_combo(
+    parent, name: str, label: str, values: list[str] | tuple[str, ...], default: str,
+    row: int, column: int, owner, *, columnspan: int = 1,
+) -> ttk.Combobox:
+    """Grid a combobox with the compact joint/value metrics."""
+    return grid_combo(
+        parent, name, label, values, default, row, column, owner,
+        width=JOINT_ENTRY_WIDTH, label_width=JOINT_LABEL_WIDTH,
+        font=VALUE_FONT, columnspan=columnspan, sticky="w",
+        fill="none", expand=False,
+    )
+
+
+def joint_values_grid(
+    owner,
+    parent,
+    prefix: str,
+    joint_limits: Mapping[str, tuple[float, float]],
+    *,
+    columns: int = 2,
+    top_pad_first_row: bool = False,
+    base: str = "45.0",
+    j1: str = "30.0",
+    j2: str = "-20.0",
+    j3: str = "-60.0",
+    roll: str = "0.0",
+    opening: str = "0.0",
+    j3_name: Optional[str] = None,
+    j4_name: Optional[str] = None,
+    open_name: Optional[str] = None,
+    roll_alias: Optional[str] = None,
+) -> ttk.Frame:
+    """Build the aligned six-value grid used by both desktop apps."""
+    if columns < 1:
+        raise ValueError("columns must be at least 1")
+    grid = ttk.Frame(parent)
+    for column in range(columns):
+        grid.columnconfigure(column, weight=1, uniform=f"joint{columns}")
+
+    j3_name = j3_name or f"{prefix}_j3"
+    j4_name = j4_name or f"{prefix}_j4"
+    open_name = open_name or f"{prefix}_open"
+    roll_alias = roll_alias or f"{prefix}_roll"
+    fields = (
+        (f"{prefix}_base", "Base yaw", base, "base"),
+        (f"{prefix}_j1", "J1 tilt", j1, "joint1"),
+        (f"{prefix}_j2", "J2 tilt", j2, "joint2"),
+        (j3_name, "J3 tilt", j3, "joint3"),
+        (j4_name, "J4 roll", roll, "joint4"),
+        (open_name, "Grip 0..1", opening, "opening"),
+    )
+    for index, (name, label, default, key) in enumerate(fields):
+        limits = (0.0, 1.0) if key == "opening" else joint_limits[key]
+        grid_joint_field(
+            grid, name, label, default, limits,
+            index // columns, index % columns, owner,
+            top_pad_first_row=top_pad_first_row,
+        )
+    setattr(owner, roll_alias, getattr(owner, j4_name))
+    return grid
+
+
+_TK_MATPLOTLIB: Optional[tuple] = None
+
+
+def load_tk_matplotlib() -> tuple:
+    """Initialise and return ``(Figure, FigureCanvasTkAgg, Toolbar)`` lazily."""
+    global _TK_MATPLOTLIB
+    if _TK_MATPLOTLIB is None:
+        import matplotlib
+
+        matplotlib.use("TkAgg")  # select the backend before importing its canvas
+        from matplotlib.backends._backend_tk import NavigationToolbar2Tk
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        from matplotlib.figure import Figure
+        from mpl_toolkits.mplot3d import Axes3D  # noqa: F401  (registers 3d)
+
+        _TK_MATPLOTLIB = (Figure, FigureCanvasTkAgg, NavigationToolbar2Tk)
+    return _TK_MATPLOTLIB
+
+
+def new_figure(size: tuple[float, float]):
+    Figure, _, _ = load_tk_matplotlib()
+    return Figure(figsize=size)
+
+
+def new_canvas(figure, master):
+    _, FigureCanvasTkAgg, _ = load_tk_matplotlib()
+    canvas = FigureCanvasTkAgg(figure, master=master)
+    canvas.get_tk_widget().pack(fill="both", expand=True)
+    return canvas
+
+
+def new_toolbar(canvas, master) -> None:
+    _, _, NavigationToolbar2Tk = load_tk_matplotlib()
+    NavigationToolbar2Tk(canvas, master).update()

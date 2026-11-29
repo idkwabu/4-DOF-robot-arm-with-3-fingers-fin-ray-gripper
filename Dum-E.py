@@ -72,8 +72,6 @@ import robot_arm as ra  # noqa: E402
 import keyboard_control as kc  # noqa: E402
 from pick_place_demo import pick_place_gui as pick_gui  # noqa: E402
 from gui_widgets import (  # noqa: E402
-    JOINT_ENTRY_WIDTH,
-    JOINT_LABEL_WIDTH,
     UI_FONT,
     UI_PAD_X,
     UI_PAD_Y,
@@ -83,6 +81,13 @@ from gui_widgets import (  # noqa: E402
     _opt_opening,
     _req_float,
     _same_pose,
+    grid_compact_combo,
+    grid_compact_field,
+    grid_joint_field,
+    joint_values_grid,
+    new_canvas as _new_canvas,
+    new_figure as _new_figure,
+    new_toolbar as _new_toolbar,
 )
 from dume_compat import (  # noqa: E402
     BASE_RADIUS_MM,
@@ -137,7 +142,6 @@ POSE_LABELS = {
 }
 
 PANEL_TOP_PAD = 12
-JOINT_TOP_PAD = 8
 
 # How often the Command tab drains finished model requests off the worker thread.
 POLL_INTERVAL_MS = 60
@@ -323,11 +327,10 @@ class DumEApp:
     def _grid_joint_field(parent, name: str, label: str, default: str,
                           limits: tuple[float, float], row: int, column: int,
                           owner) -> None:
-        field = _SpinField(parent, label, default, limits)
-        top = UI_PAD_Y + JOINT_TOP_PAD if row == 0 else UI_PAD_Y
-        field.grid(row=row, column=column, sticky="w",
-                   padx=(0, UI_PAD_X), pady=(top, UI_PAD_Y))
-        setattr(owner, name, field)
+        grid_joint_field(
+            parent, name, label, default, limits, row, column, owner,
+            top_pad_first_row=True,
+        )
 
     @staticmethod
     def _grid_compact_field(parent, name: str, label: str, default: str,
@@ -335,32 +338,20 @@ class DumEApp:
                             limits: Optional[tuple[float, float]] = None,
                             columnspan: int = 1) -> None:
         """Place a target field with the same metrics as the joint fields."""
-        if limits is None:
-            field = _Field(parent, label, default, width=JOINT_ENTRY_WIDTH,
-                           pack=False, label_width=JOINT_LABEL_WIDTH,
-                           font=VALUE_FONT, expand=False)
-        else:
-            field = _SpinField(parent, label, default, limits)
-        top = UI_PAD_Y + JOINT_TOP_PAD if row == 0 else UI_PAD_Y
-        field.grid(row=row, column=column, columnspan=columnspan, sticky="w",
-                   padx=(0, UI_PAD_X), pady=(top, UI_PAD_Y))
-        setattr(owner, name, field)
+        grid_compact_field(
+            parent, name, label, default, row, column, owner, limits=limits,
+            columnspan=columnspan, top_pad_first_row=True,
+        )
 
     @staticmethod
     def _grid_compact_combo(parent, name: str, label: str, values, default: str,
                             row: int, column: int, owner,
                             columnspan: int = 1) -> None:
         """Place a target combo with the same label/value metrics as joints."""
-        cell = ttk.Frame(parent)
-        cell.grid(row=row, column=column, columnspan=columnspan, sticky="w",
-                  padx=(0, UI_PAD_X), pady=(UI_PAD_Y, UI_PAD_Y))
-        ttk.Label(cell, text=label, width=JOINT_LABEL_WIDTH, anchor="w",
-                  font=VALUE_FONT).pack(side="left")
-        combo = ttk.Combobox(cell, values=values, width=JOINT_ENTRY_WIDTH,
-                             state="readonly", font=VALUE_FONT)
-        combo.set(default)
-        combo.pack(side="left")
-        setattr(owner, name, combo)
+        grid_compact_combo(
+            parent, name, label, values, default, row, column, owner,
+            columnspan=columnspan,
+        )
 
     def _target_values(self, parent, prefix: str, j3_name: Optional[str] = None):
         """Build the XYZ inputs as a compact grid matching ``_joint_values``."""
@@ -393,31 +384,12 @@ class DumEApp:
         ``compact`` is accepted for older callers; the panel is always compact.
         ``roll_alias`` keeps the old ``<prefix>_roll`` attribute working.
         """
-        grid = ttk.Frame(parent)
-        for column in range(3):
-            grid.columnconfigure(column, weight=1, uniform="joint")
-
-        j3_name = j3_name or f"{prefix}_j3"
-        j4_name = j4_name or f"{prefix}_j4"
-        open_name = open_name or f"{prefix}_open"
-        roll_alias = roll_alias or f"{prefix}_roll"
-        fields = (
-            (f"{prefix}_base", "Base yaw", base, "base"),
-            (f"{prefix}_j1", "J1 tilt", j1, "joint1"),
-            (f"{prefix}_j2", "J2 tilt", j2, "joint2"),
-            (j3_name, "J3 tilt", j3, "joint3"),
-            (j4_name, "J4 roll", roll, "joint4"),
-            (open_name, "Grip 0..1", opening, "opening"),
+        return joint_values_grid(
+            self, parent, prefix, JOINT_LIMITS, columns=3,
+            top_pad_first_row=True, base=base, j1=j1, j2=j2, j3=j3,
+            roll=roll, opening=opening, j3_name=j3_name, j4_name=j4_name,
+            open_name=open_name, roll_alias=roll_alias,
         )
-        for index, (name, label, default, key) in enumerate(fields):
-            limits = (
-                (0.0, 1.0) if key == "opening"
-                else JOINT_LIMITS[key]
-            )
-            self._grid_joint_field(grid, name, label, default, limits,
-                                   index // 3, index % 3, self)
-        setattr(self, roll_alias, getattr(self, j4_name))
-        return grid
 
     def _angles_row(self, parent, prefix: str, **kwargs) -> None:
         """Backward-compatible wrapper around :meth:`_joint_values`."""
@@ -1521,27 +1493,6 @@ class DumEApp:
                 break
         self.model_requests.put_nowait(None)
         self.root.destroy()
-
-
-def _new_figure(size):
-    from matplotlib.figure import Figure
-
-    return Figure(figsize=size)
-
-
-def _new_canvas(figure, master):
-    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-
-    canvas = FigureCanvasTkAgg(figure, master=master)
-    canvas.get_tk_widget().pack(fill="both", expand=True)
-    return canvas
-
-
-def _new_toolbar(canvas, master) -> None:
-    # Matplotlib re-exports this at runtime, but Pyright only sees the private module.
-    from matplotlib.backends._backend_tk import NavigationToolbar2Tk
-
-    NavigationToolbar2Tk(canvas, master).update()
 
 
 def main(config: ra.RobotConfig = CONFIG) -> None:

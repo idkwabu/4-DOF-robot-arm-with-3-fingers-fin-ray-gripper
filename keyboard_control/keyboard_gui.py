@@ -28,6 +28,7 @@ for _path in (REPO_ROOT, MOVEMENTS_DIR):
 
 import keyboard_control as kc  # noqa: E402
 import robot_arm as ra  # noqa: E402
+from gui_widgets import load_tk_matplotlib as _load_tk_matplotlib  # noqa: E402
 from state_utils import state_to_angles  # noqa: E402
 from view_limits import (  # noqa: E402
     ZOOM_IN_FACTOR,
@@ -86,19 +87,6 @@ def workspace_view_limits(
 
     box = ra.animation_limits(poses, config, openings, None)
     return zoom_limits(origin_centered_limits(box), padding)
-
-
-def _load_tk_matplotlib():
-    """Initialise the Tk backend lazily so pure tests need no display."""
-    import matplotlib
-
-    matplotlib.use("TkAgg")  # select the backend before importing its canvas
-    from matplotlib.backends._backend_tk import NavigationToolbar2Tk
-    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-    from matplotlib.figure import Figure
-    from mpl_toolkits.mplot3d import Axes3D  # noqa: F401  (registers 3d)
-
-    return Figure, FigureCanvasTkAgg, NavigationToolbar2Tk
 
 
 HeldKeyReader = kc.HeldKeyReader

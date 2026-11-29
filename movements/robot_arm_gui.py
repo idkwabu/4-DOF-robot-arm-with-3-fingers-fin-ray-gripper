@@ -33,12 +33,9 @@ from typing import Optional
 
 import robot_arm as ra  # also puts the repository root on sys.path
 from gui_widgets import (
-    JOINT_ENTRY_WIDTH,
-    JOINT_LABEL_WIDTH,
     UI_FONT,
     UI_PAD_X,
     UI_PAD_Y,
-    VALUE_FONT,
     _Field,
     _Output,
     _SpinField,
@@ -46,6 +43,12 @@ from gui_widgets import (
     _req_float,
     _same_opening,
     _same_pose,
+    grid_combo,
+    grid_compact_combo,
+    grid_compact_field,
+    grid_field,
+    grid_joint_field,
+    joint_values_grid,
 )
 from robot_contract import replace_with_retry
 from view_limits import (
@@ -198,63 +201,36 @@ class RobotArmApp:
     @staticmethod
     def _grid_field(parent, name: str, label: str, default: str,
                     row: int, column: int, owner) -> None:
-        field = _Field(parent, label, default, pack=False)
-        field.grid(row=row, column=column, sticky="ew",
-                   padx=(0, UI_PAD_X), pady=UI_PAD_Y)
-        setattr(owner, name, field)
+        grid_field(parent, name, label, default, row, column, owner,
+                   sticky="ew", label_width=18, font=UI_FONT, expand=True)
 
     @staticmethod
     def _grid_joint_field(parent, name: str, label: str, default: str,
                           limits: tuple[float, float], row: int, column: int,
                           owner) -> None:
-        field = _SpinField(parent, label, default, limits)
-        field.grid(row=row, column=column, sticky="w",
-                   padx=(0, UI_PAD_X), pady=UI_PAD_Y)
-        setattr(owner, name, field)
+        grid_joint_field(parent, name, label, default, limits,
+                         row, column, owner)
 
     @staticmethod
     def _grid_combo(parent, name: str, label: str, values, default: str,
                     row: int, column: int, owner, width: int = 10) -> None:
-        cell = ttk.Frame(parent)
-        cell.grid(row=row, column=column, sticky="ew",
-                  padx=(0, UI_PAD_X), pady=UI_PAD_Y)
-        ttk.Label(cell, text=label, width=18, anchor="w",
-                  font=UI_FONT).pack(side="left")
-        combo = ttk.Combobox(cell, values=values, width=width,
-                             state="readonly", font=UI_FONT)
-        combo.set(default)
-        combo.pack(side="left", fill="x", expand=True)
-        setattr(owner, name, combo)
+        grid_combo(parent, name, label, values, default, row, column, owner,
+                   width=width)
 
     @staticmethod
     def _grid_compact_field(parent, name: str, label: str, default: str,
                             row: int, column: int, owner,
                             limits: Optional[tuple[float, float]] = None) -> None:
         """Place a target field with the same metrics as the joint fields."""
-        if limits is None:
-            field = _Field(parent, label, default, width=JOINT_ENTRY_WIDTH,
-                           pack=False, label_width=JOINT_LABEL_WIDTH,
-                           font=VALUE_FONT, expand=False)
-        else:
-            field = _SpinField(parent, label, default, limits)
-        field.grid(row=row, column=column, sticky="w",
-                   padx=(0, UI_PAD_X), pady=UI_PAD_Y)
-        setattr(owner, name, field)
+        grid_compact_field(parent, name, label, default, row, column, owner,
+                           limits=limits)
 
     @staticmethod
     def _grid_compact_combo(parent, name: str, label: str, values, default: str,
                             row: int, column: int, owner) -> None:
         """Place a target combo with the same label/value metrics as joints."""
-        cell = ttk.Frame(parent)
-        cell.grid(row=row, column=column, sticky="w",
-                  padx=(0, UI_PAD_X), pady=UI_PAD_Y)
-        ttk.Label(cell, text=label, width=JOINT_LABEL_WIDTH, anchor="w",
-                  font=VALUE_FONT).pack(side="left")
-        combo = ttk.Combobox(cell, values=values, width=JOINT_ENTRY_WIDTH,
-                             state="readonly", font=VALUE_FONT)
-        combo.set(default)
-        combo.pack(side="left")
-        setattr(owner, name, combo)
+        grid_compact_combo(parent, name, label, values, default,
+                           row, column, owner)
 
     def _target_values(self, parent, prefix: str, j3_name: Optional[str] = None,
                        columns: int = 2):
@@ -293,31 +269,12 @@ class RobotArmApp:
         The compute/viz panes are narrow, so they default to two columns;
         the full-width Dum-E strip uses three.
         """
-        grid = ttk.Frame(parent)
-        for column in range(columns):
-            grid.columnconfigure(column, weight=1, uniform=f"joint{columns}")
-
-        j3_name = j3_name or f"{prefix}_j3"
-        j4_name = j4_name or f"{prefix}_j4"
-        open_name = open_name or f"{prefix}_open"
-        roll_alias = roll_alias or f"{prefix}_roll"
-        fields = (
-            (f"{prefix}_base", "Base yaw", base, "base"),
-            (f"{prefix}_j1", "J1 tilt", j1, "joint1"),
-            (f"{prefix}_j2", "J2 tilt", j2, "joint2"),
-            (j3_name, "J3 tilt", j3, "joint3"),
-            (j4_name, "J4 roll", roll, "joint4"),
-            (open_name, "Grip 0..1", opening, "opening"),
+        return joint_values_grid(
+            self, parent, prefix, self.cfg.joint_limits, columns=columns,
+            base=base, j1=j1, j2=j2, j3=j3, roll=roll, opening=opening,
+            j3_name=j3_name, j4_name=j4_name, open_name=open_name,
+            roll_alias=roll_alias,
         )
-        for index, (name, label, default, key) in enumerate(fields):
-            limits = (
-                (0.0, 1.0) if key == "opening"
-                else self.cfg.joint_limits[key]
-            )
-            self._grid_joint_field(grid, name, label, default, limits,
-                                   index // columns, index % columns, self)
-        setattr(self, roll_alias, getattr(self, j4_name))
-        return grid
 
     # ------------------------------------------------------------------
     # Shared layout for the four "compute" tabs (inputs left, output right)
