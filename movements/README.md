@@ -106,7 +106,7 @@ standalone launcher in `../pick_place_demo/`. Both pass the active `RobotConfig`
 sequence building, hover backoff and grasp closure; there is no separate two-finger
 pick-place implementation. The shared GUI exposes an `auto`/`down` **J3 mode**
 selector: `auto` uses the 95–1060 mm annulus and prefers a vertical approach with a
-free-wrist fallback, while `down` uses the safe 95–620 mm annulus and requires
+free-wrist fallback, while `down` uses the safe 95–625 mm annulus and requires
 `joint1 + joint2 + joint3 == -90°` on every non-Home waypoint. Far down-mode
 picks hover inward at 500 mm and descend diagonally with a vertical tool.
 Derivations are in

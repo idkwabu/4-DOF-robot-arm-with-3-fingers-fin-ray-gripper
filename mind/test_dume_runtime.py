@@ -901,7 +901,7 @@ class PickPlaceModeTests(unittest.TestCase):
         app, draws = self.make_app()
         app.pick_controller.home_angles = dume.pick_gui.HOME_ANGLES
 
-        app._redraw_pick_reach("down", 620.0)
+        app._redraw_pick_reach("down", 625.0)
 
         app.viz_view.clear.assert_called_once_with()
         self.assertEqual(app.viz_ax.plot.call_count, 2)

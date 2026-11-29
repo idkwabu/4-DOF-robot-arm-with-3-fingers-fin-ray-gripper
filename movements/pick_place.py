@@ -166,10 +166,11 @@ PICK_PLANE = PickPlane(max_radius=1060.0)
 
 # Forcing joint3="down" is tighter than the free-wrist annulus but still reaches
 # almost the full L1+L2 span at grasp height.  The grasp limit for a 40 mm ball
-# is 625.60 mm; 620 mm keeps a small margin.  The shared-height hover is more
-# restrictive (507.54 mm), so far picks use DOWN_HOVER_RADIUS_MM and approach
-# diagonally with the tool still vertical.
-PICK_PLANE_DOWN = PickPlane(max_radius=620.0)
+# is 625.60 mm; 625 mm is the largest round boundary that passes a full-circle
+# sweep for both grippers.  The shared-height hover is more restrictive
+# (507.54 mm), so far picks use DOWN_HOVER_RADIUS_MM and approach diagonally
+# with the tool still vertical.
+PICK_PLANE_DOWN = PickPlane(max_radius=625.0)
 
 
 def pick_plane_for(joint3: float | str) -> PickPlane:

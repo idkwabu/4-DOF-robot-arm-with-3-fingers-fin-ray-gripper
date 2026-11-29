@@ -71,7 +71,7 @@ class Joint3ModeTests(unittest.TestCase):
         self.assertIs(pp.pick_plane_for("down"), PICK_PLANE_DOWN)
         self.assertIs(pp.pick_plane_for(-60.0), PICK_PLANE)
         self.assertAlmostEqual(PICK_PLANE.max_radius, 1060.0)
-        self.assertAlmostEqual(PICK_PLANE_DOWN.max_radius, 620.0)
+        self.assertAlmostEqual(PICK_PLANE_DOWN.max_radius, 625.0)
         self.assertAlmostEqual(DOWN_HOVER_RADIUS_MM, 500.0)
         self.assertAlmostEqual(
             PICK_PLANE_DOWN.min_radius_for(
@@ -83,8 +83,8 @@ class Joint3ModeTests(unittest.TestCase):
     def test_down_mode_sequence_keeps_the_stem_vertical(self) -> None:
         for config in (CONFIG, ra.RobotConfig(gripper_fingers=2)):
             ik = gui.make_ik(config)
-            for radius in (95.0, 400.0, 620.0):
-                for degrees in (0, 90, 180, 270):
+            for radius in (95.0, 400.0, PICK_PLANE_DOWN.max_radius):
+                for degrees in range(0, 360, 5):
                     pick = (
                         radius * math.cos(math.radians(degrees)),
                         radius * math.sin(math.radians(degrees)),
@@ -112,7 +112,7 @@ class Joint3ModeTests(unittest.TestCase):
     def test_far_down_pick_hovers_inward_but_grasps_the_exact_point(self) -> None:
         config = ra.RobotConfig(gripper_fingers=2)
         ik = gui.make_ik(config)
-        pick = (620.0, 0.0)
+        pick = (PICK_PLANE_DOWN.max_radius, 0.0)
         drop = (DROP_ZONE.center_x, DROP_ZONE.center_y)
 
         sequence = build_sequence(
@@ -126,7 +126,8 @@ class Joint3ModeTests(unittest.TestCase):
             DOWN_HOVER_RADIUS_MM,
         )
         self.assertAlmostEqual(
-            math.hypot(sequence[2].target.x, sequence[2].target.y), 620.0
+            math.hypot(sequence[2].target.x, sequence[2].target.y),
+            PICK_PLANE_DOWN.max_radius,
         )
         for angles in ra.interpolate_joints(
             sequence[1].angles, sequence[2].angles, 30
@@ -140,28 +141,28 @@ class Joint3ModeTests(unittest.TestCase):
         import matplotlib.pyplot as plt
 
         self.assertEqual(gui.reach_radius_for("auto"), 1060.0)
-        self.assertEqual(gui.reach_radius_for("down"), 620.0)
+        self.assertEqual(gui.reach_radius_for("down"), 625.0)
         self.assertTrue(gui.is_reachable_spawn(400.0, -100.0, PICK_PLANE_DOWN))
-        self.assertFalse(gui.is_reachable_spawn(621.0, 0.0, PICK_PLANE_DOWN))
+        self.assertFalse(gui.is_reachable_spawn(626.0, 0.0, PICK_PLANE_DOWN))
 
         figure = plt.figure()
         ax = figure.add_subplot(111)
-        gui.draw_reachability_map(ax, outer_radius=620.0)
+        gui.draw_reachability_map(ax, outer_radius=625.0)
         labels = [text.get_text() for text in ax.texts]
-        self.assertIn("620 mm reachable limit", labels)
-        self.assertIn(620.0, ax.get_xticks())
+        self.assertIn("625 mm reachable limit", labels)
+        self.assertIn(625.0, ax.get_xticks())
 
         figure_3d = plt.figure()
         ax_3d = figure_3d.add_subplot(111, projection="3d")
         line, label = gui.draw_3d_reach_boundary(
-            ax_3d, outer_radius=620.0
+            ax_3d, outer_radius=625.0
         )
         radii = [
             math.hypot(x, y)
             for x, y in zip(line.get_xdata(), line.get_ydata())
         ]
-        self.assertAlmostEqual(min(radii), 620.0, places=3)
-        self.assertEqual(label.get_text(), "620 mm reach")
+        self.assertAlmostEqual(min(radii), 625.0, places=3)
+        self.assertEqual(label.get_text(), "625 mm reach")
         plt.close(figure)
         plt.close(figure_3d)
 

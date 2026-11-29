@@ -24,7 +24,7 @@ pick-and-place, not just a
   and a subtle ±1100 mm simulation frame. The
   thin floor ring and blue map follow the J3
   mode selector: auto uses a 95-1060 mm annulus,
-  down uses a 95-620 mm annulus.
+  down uses a 95-625 mm annulus.
   Changing mode redraws both rings and clears a
   spawn that is outside the new range.
   Poses prefer a vertical joint3="down" wrist,
@@ -39,7 +39,7 @@ pick-and-place, not just a
   hover inward at 500 mm and descend diagonally
   to the exact ball centre with the tool vertical.
   The grasp itself reaches to 625.60 mm, so
-  620 mm is the rounded map boundary.
+  625 mm is the rounded map boundary.
   The arm chooses a world-fixed finger roll,
   commands it as gripper_roll, and animates
   the wrist twist between waypoints.

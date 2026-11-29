@@ -170,12 +170,12 @@ class SharedControllerTests(unittest.TestCase):
 
         controller.set_joint3_mode("down")
 
-        self.assertEqual(changed, [("down", 620.0)])
+        self.assertEqual(changed, [("down", 625.0)])
         self.assertIsNone(controller.spawn_xy)
         self.assertEqual(controller.run_btn.state, "disabled")
-        self.assertIn("620 mm", controller.status.value)
+        self.assertIn("625 mm", controller.status.value)
         labels = [text.get_text() for text in controller.map_ax.texts]
-        self.assertIn("620 mm reachable limit", labels)
+        self.assertIn("625 mm reachable limit", labels)
         with self.assertRaises(ValueError):
             controller.set_joint3_mode("sideways")
 

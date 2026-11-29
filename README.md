@@ -927,7 +927,7 @@ annulus around the excluded base at the origin, 300 mm grid guides, and the
 green drop tray for context. The inner radius uses the largest ball plus the
 5 mm collision margin, so every point in the blue area is safe for every random
 radius. The map is drawn to `±1200 mm`. Its outer radius follows the **J3 mode**
-selector: `auto` uses 95–1060 mm, while `down` uses 95–620 mm. Changing the mode
+selector: `auto` uses 95–1060 mm, while `down` uses 95–625 mm. Changing the mode
 redraws both the blue map and the thin 3D reach ring; if the selected spawn is
 outside the new range, the selection is cleared rather than silently moved.
 
@@ -956,7 +956,7 @@ the hover XY off along the grasp tool axis, so the open fingers do not sweep
 through the ball at maximum reach. Selecting `down` makes the vertical posture
 mandatory: every non-Home pose satisfies
 `joint1 + joint2 + joint3 = -90°`, and the map is limited to the safe
-95–620 mm annulus. A direct down hover is only valid to 507.54 mm at 190 mm
+95–625 mm annulus. A direct down hover is only valid to 507.54 mm at 190 mm
 height, so far picks hover at 500 mm along the same azimuth and descend
 diagonally to the exact grasp point with the tool still vertical. The grasp
 itself reaches to 625.60 mm for a 40 mm ball. Runs use the shared 60-frame

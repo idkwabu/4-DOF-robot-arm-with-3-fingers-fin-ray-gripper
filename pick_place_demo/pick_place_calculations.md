@@ -92,7 +92,7 @@ The outer radius depends on the selected J3 mode:
 | J3 mode | Outer radius | Reason |
 |---|---:|---|
 | `auto` | `1060 mm` | Free wrist can reach slightly beyond this; `1060` leaves margin |
-| `down` | `620 mm` | Grasp reaches to `625.60 mm`; far picks hover inward at `500 mm` |
+| `down` | `625 mm` | Grasp reaches to `625.60 mm`; far picks hover inward at `500 mm` |
 
 The `auto` value was swept around the full circle at grasp and hover heights
 for every ball radius, for both 3-finger and 2-finger grippers.
@@ -296,7 +296,7 @@ direct hover and descent. Therefore:
 
 ```text
 exact grasp limit, largest ball = 625.5983 mm
-safe down-mode map outer radius = 620 mm
+safe down-mode map outer radius = 625 mm
 hover backoff radius            = 500 mm
 inner clearance radius          = 95 mm
 ```
@@ -306,16 +306,17 @@ ground-plane radius. At grasp height the down pose uses essentially all of it;
 at hover height part of that span must point upward, so the radial radius is
 smaller.
 
-A full-circle sweep at the new `620 mm` boundary passed for both gripper
-variants: 72 angles (5° steps), ball radii `20 mm` and `40 mm`, and 65
+A full-circle sweep at the new `625 mm` boundary passed for both gripper
+variants: 72 angles (5° steps), a `40 mm` ball (the worst case), and 65
 interpolated frames per sequence:
 
 ```text
-3-finger: 9,360 checks, 0 failures, 0 collisions, worst margin 0.0000 mm
-2-finger: 9,360 checks, 0 failures, 0 collisions, worst margin 0.0000 mm
+3-finger: 42,264 checks, 0 failures, 0 collisions, worst margin 0.0000 mm
+2-finger: 42,264 checks, 0 failures, 0 collisions, worst margin 0.0000 mm
 ```
 
-Every far pick hovered at `500 mm`, and every grasp stayed at `620 mm`.
+The smaller `20 mm` ball reaches to `635.24 mm`, so it has additional margin.
+Every far pick hovered at `500 mm`, and every grasp stayed at `625 mm`.
 
 ---
 
@@ -456,7 +457,7 @@ The pick-place tests check:
 - exact six-key state writes,
 - shared 60-frame counts (552 fast, 652 mirrored) and wall-clock frame skipping,
 - spawn XY preservation and drop/radius reroll on `Run sequence`,
-- `auto` and `down` annulus sizes,
+- `auto` and `down` annulus sizes and a full-circle 625 mm down sweep,
 - inward hover backoff and exact far grasp in down mode,
 - strict `joint1 + joint2 + joint3 = -90 deg` in down mode,
 - 3-finger and 2-finger ball clearance,
