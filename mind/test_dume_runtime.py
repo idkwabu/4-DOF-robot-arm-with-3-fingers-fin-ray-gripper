@@ -2,6 +2,7 @@ import importlib.util
 import math
 import json
 import queue
+import runpy
 import sys
 import tempfile
 import threading
@@ -589,6 +590,22 @@ class DumERuntimeTests(unittest.TestCase):
 
         self.assertEqual(calls[0][4], dume.span(limits))
 
+    def test_gui_draw_accepts_an_explicit_grid_span_for_pick_mode(self):
+        limits = dume.pick_gui.VIEW_3D_LIMITS
+        calls = []
+        app = dume.DumEApp.__new__(dume.DumEApp)
+        app.cfg = dume.CONFIG
+        app.viz_view = SimpleNamespace(draw=lambda *args: calls.append(args))
+        app.viz_canvas = SimpleNamespace(draw_idle=lambda: None)
+
+        dume.DumEApp._draw(
+            app, dume.HOME_ANGLES, 0.5, None, limits,
+            grid_span=dume.span(limits),
+        )
+
+        self.assertEqual(calls[0][3], limits)
+        self.assertEqual(calls[0][4], dume.span(limits))
+
     def test_gui_fit_view_restores_the_base_box(self):
         limits = dume.origin_centered_limits(
             dume.animation_limits((dume.HOME_ANGLES,), 1.0, None, dume.CONFIG)
@@ -636,13 +653,18 @@ class FakeWidget:
         self.text = None
         self.packs = 0
         self.forgets = 0
+        self.states = []
+        self.pack_kwargs = []
 
     def configure(self, **kwargs):
         if "text" in kwargs:
             self.text = kwargs["text"]
+        if "state" in kwargs:
+            self.states.append(kwargs["state"])
 
     def pack(self, **kwargs):
         self.packs += 1
+        self.pack_kwargs.append(kwargs)
 
     def pack_forget(self):
         self.forgets += 1
@@ -791,6 +813,183 @@ class KeyboardModeTests(unittest.TestCase):
                 app.keyboard.pose["base"], dume.DEFAULT_STATE["base"]
             )
             self.assertEqual(len(draws), 1)
+
+
+class PickPlaceModeTests(unittest.TestCase):
+    def make_app(self):
+        app = dume.DumEApp.__new__(dume.DumEApp)
+        app.root = FakeRoot()
+        app.root.destroy = Mock()
+        app.cfg = dume.RobotConfig(gripper_fingers=2)
+        app.state = dict(dume.DEFAULT_STATE)
+        app._angles = dume.HOME_ANGLES
+        app._opening = 0.5
+        app.viz_mode = FakeVar(value="pick_place")
+        app._active_mode = None
+        app._anim_job = None
+        app.viz_panes = object()
+        app.pose_frame = FakeWidget()
+        for name in ("cmd_frame", "viz_ang", "viz_tgt", "keyboard_frame",
+                     "pick_frame", "cmd_buttons", "viz_buttons",
+                     "keyboard_buttons", "pick_buttons", "pick_map_frame",
+                     "zoom_in_btn", "zoom_out_btn", "zoom_fit_btn"):
+            setattr(app, name, FakeWidget())
+        app.pick_controller = SimpleNamespace(
+            reset=Mock(), stop=Mock(), run=Mock(),
+            after_job="pick-job", running=True,
+        )
+        app.viz_view = SimpleNamespace(
+            draw_pick_place=Mock(), clear=Mock(),
+        )
+        app.viz_canvas = SimpleNamespace(draw_idle=Mock())
+        axis = Mock()
+        axis.plot.return_value = [Mock()]
+        axis.text.return_value = Mock()
+        app.viz_ax = axis
+
+        draws = []
+        app._draw = lambda *args, **kwargs: draws.append((args, kwargs))
+        app._refresh_pose_labels = lambda: None
+        app._stop_keyboard = Mock()
+        return app, draws
+
+    def test_entering_pick_mode_uses_the_shared_canvas_and_fixed_map(self):
+        app, _ = self.make_app()
+
+        app._toggle_mode()
+
+        self.assertEqual(app.pick_frame.packs, 1)
+        self.assertEqual(app.pick_buttons.packs, 1)
+        self.assertEqual(
+            app.pick_map_frame.pack_kwargs[-1].get("before"), app.pose_frame
+        )
+        for button in (app.zoom_in_btn, app.zoom_out_btn, app.zoom_fit_btn):
+            self.assertEqual(button.states[-1], "disabled")
+        app.pick_controller.reset.assert_called_once_with()
+        self.assertEqual(
+            app.viz_view.draw_pick_place.call_args.kwargs["zones"],
+            dume.pick_gui.ZONES,
+        )
+        self.assertEqual(app.viz_ax.plot.call_count, 2)
+        self.assertEqual(app._active_mode, "pick_place")
+
+    def test_leaving_pick_mode_stops_the_sequence_and_clears_the_tray(self):
+        app, _ = self.make_app()
+        app._toggle_mode()
+
+        app.viz_mode.set("command")
+        app._toggle_mode()
+
+        app.pick_controller.stop.assert_called_once()
+        self.assertEqual(
+            app.viz_view.draw_pick_place.call_args.kwargs["zones"], ()
+        )
+        self.assertGreater(app.pick_frame.forgets, 0)
+        self.assertEqual(app.zoom_in_btn.states[-1], "normal")
+        self.assertEqual(app._active_mode, "command")
+
+    def test_reach_change_redraws_home_on_the_fixed_view(self):
+        app, draws = self.make_app()
+        app.pick_controller.home_angles = dume.pick_gui.HOME_ANGLES
+
+        app._redraw_pick_reach("down", 620.0)
+
+        app.viz_view.clear.assert_called_once_with()
+        self.assertEqual(app.viz_ax.plot.call_count, 2)
+        self.assertEqual(len(draws), 1)
+        self.assertEqual(
+            draws[0][1]["grid_span"],
+            dume.span(dume.pick_gui.VIEW_3D_LIMITS),
+        )
+
+    def test_close_cancels_the_pending_pick_place_timer(self):
+        app, _ = self.make_app()
+        app._poll_job = "poll-job"
+        app._anim_job = "anim-job"
+        app.keyboard_job = "key-job"
+        app.keyboard = SimpleNamespace(clear_edges=Mock())
+        app.keyboard_held = set()
+        app.request_token = 0
+        app._closed = False
+        app.model_requests = queue.Queue()
+
+        app.close()
+
+        self.assertIn("pick-job", app.root.cancelled)
+        self.assertIsNone(app.pick_controller.after_job)
+        self.assertFalse(app.pick_controller.running)
+        app.root.destroy.assert_called_once_with()
+
+
+class SpawnMapVisibilityTests(unittest.TestCase):
+    def test_spawn_map_canvas_widget_is_packed_above_the_pose_panel(self):
+        try:
+            import matplotlib
+            matplotlib.use("TkAgg")
+            import tkinter as tk
+            root = tk.Tk()
+            root.geometry("1120x760")
+            root.update()
+        except Exception as exc:  # pragma: no cover - depends on local display
+            self.skipTest(f"Tk is unavailable: {exc}")
+
+        app = None
+        with tempfile.TemporaryDirectory() as directory:
+            root_state = Path(directory) / "robot_state.json"
+            mind_state = Path(directory) / "mind" / "robot_state.json"
+            mind_state.parent.mkdir(parents=True, exist_ok=True)
+            payload = json.dumps(dume.DEFAULT_STATE)
+            root_state.write_text(payload, encoding="utf-8")
+            mind_state.write_text(payload, encoding="utf-8")
+            try:
+                with patch.object(dume, "ensure_state_file",
+                                  return_value=dict(dume.DEFAULT_STATE)), \
+                     patch.object(dume, "_write_json",
+                                  lambda *args, **kwargs: None), \
+                     patch.object(dume, "ROOT_STATE_FILE", root_state), \
+                     patch.object(dume, "STATE_FILE", mind_state):
+                    app = dume.DumEApp(root)
+                    app.viz_mode.set("pick_place")
+                    app._toggle_mode()
+                    root.update_idletasks()
+
+                    self.assertEqual(app.pick_j3_var.get(), "auto")
+                    self.assertEqual(
+                        tuple(app.pick_j3_combo["values"]), ("auto", "down")
+                    )
+                    widget = app.pick_map_canvas.get_tk_widget()
+                    self.assertEqual(widget.winfo_manager(), "pack")
+                    self.assertGreater(widget.winfo_width(), 1)
+                    self.assertGreater(widget.winfo_height(), 1)
+                    self.assertLess(
+                        app.pick_map_frame.winfo_y(), app.pose_frame.winfo_y()
+                    )
+            finally:
+                if app is not None:
+                    app.close()
+                elif root.winfo_exists():
+                    root.destroy()
+
+
+class TwoFingerLauncherTests(unittest.TestCase):
+    def test_launcher_passes_the_canonical_two_finger_config(self):
+        captured = {}
+        fake_spec = SimpleNamespace(
+            name="dum_e_application",
+            loader=SimpleNamespace(exec_module=lambda module: None),
+        )
+
+        with patch("importlib.util.spec_from_file_location",
+                   return_value=fake_spec), \
+             patch("importlib.util.module_from_spec", return_value=dume), \
+             patch.object(dume, "main",
+                          side_effect=lambda config: captured.update(cfg=config)):
+            runpy.run_path(
+                str(APP_PATH.parent / "Dum-E-2finger.py"), run_name="__main__"
+            )
+
+        self.assertEqual(captured["cfg"].gripper_fingers, 2)
+        self.assertEqual(captured["cfg"].finger_count, 2)
 
 
 if __name__ == "__main__":

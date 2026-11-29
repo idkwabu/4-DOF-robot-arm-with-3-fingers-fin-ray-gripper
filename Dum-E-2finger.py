@@ -1,7 +1,9 @@
 """Launch the full Dum-E application with a symmetric two-finger gripper.
 
-The shared app includes the Keyboard mode from ``keyboard_control.py``; this
-launcher only supplies the two-finger robot configuration.
+The shared app includes the Keyboard and Pick & place modes; this launcher only
+supplies the two-finger robot configuration.  The pick-place sequence uses that
+same config for IK, FK and grasp closure, so its collision checks and wrist roll
+match the rendered two-finger gripper.
 """
 
 import importlib.util
@@ -18,7 +20,9 @@ def main() -> None:
     application = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = application
     spec.loader.exec_module(application)
-    config = application.RobotConfig(finger_count=2)
+    # ``finger_count`` is a read-only compatibility alias on RobotConfig, so the
+    # constructor must use the canonical field name.
+    config = application.RobotConfig(gripper_fingers=2)
     application.main(config=config)
 
 

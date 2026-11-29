@@ -102,6 +102,24 @@ def span(limits: Iterable[tuple[float, float]]) -> float:
     return first[1] - first[0]
 
 
+def box_aspect_for_limits(
+    limits: Iterable[tuple[float, float]],
+) -> tuple[float, float, float]:
+    """Matplotlib box aspect that gives every axis the same mm-to-screen scale.
+
+    ``set_box_aspect((1, 1, 1))`` only means equal scale when all three axis
+    spans are equal.  Passing the spans themselves keeps a millimetre identical
+    on X, Y and Z even when a demo uses a wide XY view and a shorter Z range.
+    """
+    pairs = tuple((float(low), float(high)) for low, high in limits)
+    if len(pairs) != 3:
+        raise ValueError("limits must contain exactly three axis pairs")
+    spans = tuple(high - low for low, high in pairs)
+    if any(value <= 0.0 for value in spans):
+        raise ValueError("view box axes must have a positive span")
+    return spans
+
+
 def zoom_within_bounds(
     limits: Iterable[tuple[float, float]],
     base_limits: Iterable[tuple[float, float]],

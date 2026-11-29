@@ -26,12 +26,13 @@ Two stages
 ----------
 
 1. The local parser (mind.py) answers without the model whenever it can:
-   any direction word, any explicit joint/base number, and any gripper
-   instruction. It covers about 80% of real requests.
+   any direction word, any explicit joint/base number, any gripper instruction,
+   and the control words home, stop, status and help. It answered 1561/1716
+   held-out prompts (91.0%) in the last full run.
 
-2. Whatever is left goes to the model: home, stop, status, help, and anything
-   unclear. The model loads lazily on the first such request, so a session of
-   pure movement never pays for it.
+2. Whatever is left goes to the model: only prompts the parser genuinely cannot
+   resolve or abstains on. The model loads lazily on the first such request, so
+   a session of pure movement never pays for it.
 
 A request that names a direction is never guessed at: "lower the arm to the
 left" is down-left, and "raise it and turn right" is up-right.
@@ -44,15 +45,15 @@ Direction table
     -------------------  ------  ----  ------  ------  ------  ----
     turn left            turn    135   -       -       -       -
     turn right           turn     45   -       -       -       -
-    tilt up              tilt      -   120    -60     -30      -
+    tilt up              tilt      -    60    -30       0      -
     tilt down            tilt      -    60    -90     -60      -
-    move up-left         move    135   120    -60     -30      -
-    move up-right        move     45   120    -60     -30      -
+    move up-left         move    135    60    -30       0      -
+    move up-right        move     45    60    -30       0      -
     move down-left       move    135    60    -90     -60      -
     move down-right      move     45    60    -90     -60      -
     turn to the middle   turn     90   -       -       -       -
     middle / center      turn     90   -       -       -       -
-    up-middle            move     90   120    -60     -30      -
+    up-middle            move     90    60    -30       0      -
     down-middle          move     90    60    -90     -60      -
     home                 home     90    90    -60     -60      0   gripper 0.5
     stop / status / help -        -      -      -       -       -       -
@@ -95,8 +96,9 @@ own: "lower the arm all the way to the left" is still down-left at 135, and
 robot_command.json
 -------------------
 
-The output the hardware reads. Every file holds the five joint angles plus
-the gripper closure as real numbers: there is no null and no dash. A joint
+The language layer's command record. Hardware does not read this file: the
+servo watcher follows root `robot_state.json`. Every file holds the five joint
+angles plus the gripper closure as real numbers: there is no null and no dash. A joint
 the command did not mention carries the angle the arm is already holding, so
 the file is always the complete post-command pose. Nulls exist only inside
 the parser, where they mean "unchanged", and they are filled in before
@@ -133,7 +135,7 @@ Files
     generate_robot_dataset.py   rebuilds train, validation, and final holdout data
     train_robot.py              QLoRA fine-tune with live validation progress
     merge_robot.py              merges the adapter into dum-e-qwen3-merged
-    robot_command.json          the output, read by the hardware
+    robot_command.json          the parser/model command record (not read by hardware)
     robot_state.json            the remembered pose
 
 
@@ -162,7 +164,8 @@ local parser is checked against every held-out prompt, and the model is scored
 only on the prompts that really reach it. Scoring the model alone is
 misleading, because most held-out prompts never get that far.
 
-Last full run: local 1200/1200, model 118/120, end-to-end 99.8%.
+Last full run: resolver 736 checks, parser 1561/1716 (91.0%), model 119/120 (99.2%),
+end-to-end 1679/1681 (99.9%).
 
 
 Note on inference

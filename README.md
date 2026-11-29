@@ -23,6 +23,7 @@ handles the phrasing the parser does not recognise.
 - [Mathematics](#mathematics)
 - [Training the model](#training-the-model)
 - [File formats](#file-formats)
+- [Ball pick-and-place demo](#ball-pick-and-place-demo)
 - [Verification](#verification)
 - [Known issues](#known-issues)
 - [Further documentation](#further-documentation)
@@ -114,8 +115,9 @@ pip install torch transformers matplotlib numpy
 
 | Command | What it is |
 |---|---|
-| `python Dum-E.py` | Main GUI: text box, live 3D preview, parser and model together |
-| `python Dum-E-2finger.py` | Full Dum-E GUI with two symmetrical fingers and the same arm dimensions |
+| `python Dum-E.py` | Main GUI: text box, live 3D preview, parser, Keyboard and Pick & place modes |
+| `python Dum-E-2finger.py` | Full Dum-E GUI with two symmetrical fingers; every mode, including Pick & place, uses that config |
+| `python pick_place_demo/ball_pick_place_demo.py` | Standalone ball-pick demo window backed by the same shared controller as `Dum-E.py` |
 | `python mind/mind.py` | The brain on its own, as a CLI. Useful for debugging the pipeline |
 | `python movements/robot_arm_gui.py` | Kinematics sandbox: sliders, FK/IK, reach envelope |
 | `python movements/robot_arm_2finger_gui.py` | Same kinematics sandbox with two symmetric fingers (same dimensions) |
@@ -126,8 +128,8 @@ pip install torch transformers matplotlib numpy
 `Dum-E.py`, `Dum-E-2finger.py` and `mind/mind.py` both need the model weights to answer anything the
 deterministic parser does not cover. `movements/robot_arm_gui.py` does not.
 
-All three Tkinter arm simulators (`Dum-E.py`, `movements/robot_arm_gui.py`, and
-`keyboard_control/keyboard_gui.py`) share the origin-centred view and zoom helpers in
+All Tkinter arm simulators (`Dum-E.py`, `movements/robot_arm_gui.py`,
+`keyboard_control/keyboard_gui.py`, and the standalone pick-place demo) share the origin-centred view and zoom helpers in
 `view_limits.py`. Every view box is centred on `(0, 0, 0)`, so the arm origin is also the
 centre of all three grid planes and their common intersection. Mouse-wheel or
 `Zoom in`/`Zoom out`/`Fit view` controls keep that centre fixed. The grid uses a
@@ -139,6 +141,13 @@ the same 300 mm scale and numeric labels show real millimetre positions.
 the main GUI and `Dum-E-2finger.py` get the exact same key map, clamped jogging, state
 writer, and Dry run behavior without a second window. Keys only move the arm while the
 Dum-E window has focus and the keyboard loop is running.
+
+The main GUI also has a **Pick & place** mode. It opens no second window: the 2D spawn
+map lives in the side pane and the ten-pose animation uses the same shared 3D canvas
+and the same `RobotConfig` as every other mode. `Dum-E-2finger.py` therefore runs the
+identical pick-place logic with two symmetric fingers. The standalone demo is a thin
+launcher over the same `pick_place_demo/pick_place_gui.py` controller, so the two entry points cannot
+drift on map validation, roll choice, closure or state writes.
 
 ### Model weights are not in the repository
 
@@ -195,8 +204,8 @@ Dum-E.py     mind/mind.py          <- language layer
 
 | File | Responsibility |
 |---|---|
-| `Dum-E.py` | Main GUI. Imports the parser, state files, kinematics, renderer, keyboard controller and Tk widgets from the shared modules. |
-| `Dum-E-2finger.py` | Launches the main GUI with the same parser and kinematics, configured for two symmetrical fingers. |
+| `Dum-E.py` | Main GUI. Imports the parser, state files, kinematics, renderer, keyboard controller, pick-place controller and Tk widgets from the shared modules. |
+| `Dum-E-2finger.py` | Launches the main GUI with the same parser and kinematics, configured for two symmetrical fingers via `RobotConfig(gripper_fingers=2)`. |
 | `robot_contract.py` | Shared joint-limit contract imported by the GUI, CLI brain, and kinematics module. |
 | `mind/mind.py` | The language layer alone, as a CLI. Owns the parser, resolver, state files and local model loader reused by the GUI. |
 | `mind/system_prompt.txt` | The contract handed to the model. Defines actions and directions. |
@@ -208,18 +217,23 @@ Dum-E.py     mind/mind.py          <- language layer
 | `mind/robot_dataset.jsonl` | 3990 training rows. |
 | `mind/robot_dataset_eval.jsonl` | 1716 holdout rows. |
 | `movements/robot_arm.py` | Forward/inverse kinematics, gripper, reach envelope. |
+| `movements/pick_place.py` | Pure ten-waypoint sequence, frame interpolation and world-fixed roll policy. |
+| `pick_place_demo/pick_place_gui.py` | Shared pick-place controller: 2D spawn map, 3D decorations, config-bound IK/FK and state writes. |
+| `pick_place_demo/ball_pick_place_demo.py` | Thin standalone launcher for the shared pick-place controller. |
+| `pick_place_demo/pick_place_calculations.md` | Derivations for the ten poses, both reach annuli, down-wrist limits and roll selection. |
 | `view_limits.py` | Shared origin-anchored zoom and fixed 300 mm world-grid helper for every Tkinter arm simulator. |
 | `gui_widgets.py` | Shared Tk entry/spinbox/output widgets used by both desktop apps. |
 | `movements/robot_arm_gui.py` | Tkinter + Matplotlib control panel for the above. |
 | `movements/robot_arm_2finger_gui.py` | Alternate kinematics GUI with two symmetric fingers; reuses the same arm model and dimensions. |
-| `features_macro/hand_recognition.py` | Empty. Placeholder for a future gesture layer. |
 
 ### Composition instead of duplication
 
 `Dum-E.py` is now a thin host that composes the tested libraries: `mind/mind.py` owns the
 parser, resolver, state files and model loader; `movements/robot_arm.py` owns the kinematics,
-animation interpolation and 3-D renderer; `keyboard_control/` owns continuous jogging; `view_limits.py`
-owns the origin-anchored zoom; and `gui_widgets.py` owns the small Tk widgets.
+animation interpolation and 3-D renderer; `movements/pick_place.py` owns the pure sequence;
+`pick_place_demo/pick_place_gui.py` owns the shared pick-place controller; `keyboard_control/` owns continuous
+jogging; `view_limits.py` owns the origin-anchored zoom; and `gui_widgets.py` owns the small
+Tk widgets.
 
 Thin adapters remain in `Dum-E.py` only where the old single-file API differs from the shared
 modules (for example the legacy `finger_count` config names and the renderer's historical
@@ -358,11 +372,11 @@ Omitted columns are left at their current value. This is what makes `middle` non
 
 ### Parser presets versus model vocabulary
 
-The model sees **12** directions; the parser has **13** presets. The extra two are
-`hard-left` and `hard-right`, which are parser-internal: the model only ever emits `left`
-or `right`, and the parser upgrades them to the hard variant when a guard word is present.
-The model also has a `default` direction for non-spatial actions (`home`, `stop`, `status`,
-`help`), giving 14 values in `ALL_DIRECTION_VALUES` in total.
+The prompt lists **11 spatial directions plus `default` = 12 values**. The parser has
+**13 spatial presets**: it adds `hard-left` and `hard-right`, which are parser-internal.
+The model only ever emits `left` or `right`, and the parser upgrades them to the hard
+variant when a guard word is present. `ALL_DIRECTION_VALUES` is the 13 parser presets plus
+`default`, so it contains **14 values** in total.
 
 ### Joint limits and defaults
 
@@ -482,6 +496,13 @@ Samples: 40/40 passed
 string `"auto"` (sweep the full range for the configuration that reaches), or `"down"` (pin
 the stem vertical — see [below](#straight-down-wrist-joint3down)).
 
+### Rendering
+
+Every Tkinter arm view shares `movements/robot_arm.py::RobotView`. The arm links,
+base platform, and gripper are opaque capped tubes with `alpha=1.0`, so they no
+longer look see-through. Only the guide grid and the optional drop-zone fill stay
+translucent because they are overlays, not hardware.
+
 ---
 
 ## Mathematics
@@ -493,11 +514,11 @@ actually computes — each equation is paired with its verified value.
 ### Grip geometry
 
 Each finger is a **rigid curled talon**: a circular arc of fixed curvature. It is one
-solid piece — there is no joint anywhere along it — and `opening` only swings the whole
-piece about its base:
+solid piece — there is no joint anywhere along it — and normalized `closure`
+(0 = open, 1 = closed) only swings the whole piece about its base:
 
 ```
-spread = FINGER_OPENING_DEG · opening              swing of the whole finger ∈ [0°, 30°]
+spread = FINGER_OPENING_DEG · (1 − closure)        swing of the whole finger ∈ [0°, 30°]
 R_arc  = FINGER_LENGTH / radians(FINGER_CURL_DEG)  arc radius       = 143.24 mm
 R_base = R_arc · (1 − cos(FINGER_CURL_DEG))        base ring radius = 71.62 mm
 l_g    = R_arc · sin(FINGER_CURL_DEG)              grip depth       = 124.05 mm  (constant)
@@ -512,21 +533,21 @@ axial(s)  = R_arc · [sin(spread) − sin(spread − curl·s/L)]
 radial(s) = R_base + R_arc · [cos(spread − curl·s/L) − cos(spread)]
 ```
 
-so at `opening = 0` every tip lands exactly on the axis at depth `l_g`, and the three tips
+so at `closure = 1` every tip lands exactly on the axis at depth `l_g`, and the three tips
 and the grip point coincide. As `FINGER_CURL_DEG → 0` this reduces to a straight finger,
 `axial = s·cos(spread)`, `radial = s·sin(spread)`.
 
 Crucially, the grip depth `l_g` is a **constant** — it no longer depends on the spread:
 
-| `opening` | `spread` | tip off axis | tip depth |
+| `closure` | `spread` | tip off axis | tip depth |
 |---|---|---|---|
-| 0.00 (closed) | 0.0° | 0.00 mm | 124.05 mm |
-| 0.25 | 7.5° | 16.80 mm | 132.34 mm |
+| 0.00 (open) | 30.0° | 71.62 mm | 143.24 mm |
+| 0.25 | 22.5° | 52.92 mm | 142.01 mm |
 | 0.50 | 15.0° | 34.55 mm | 138.36 mm |
-| 0.75 | 22.5° | 52.92 mm | 142.01 mm |
-| 1.00 (open) | 30.0° | 71.62 mm | 143.24 mm |
+| 0.75 | 7.5° | 16.80 mm | 132.34 mm |
+| 1.00 (closed) | 0.0° | 0.00 mm | 124.05 mm |
 
-The tip swings outward as the gripper opens, but the grasp centre — the point IK aims
+The tip swings inward as the gripper closes, but the grasp centre — the point IK aims
 at — never moves.
 
 ### The effective forearm
@@ -590,8 +611,8 @@ r_m = 459.808 + 250·cos(30°)    =  676.314   z_m = 596.410 + 250·sin(30°)= 7
 x   = 676.314·cos(90°)          =    0.000   y   = 676.314·sin(90°)     = 676.314
 ```
 
-The grip point then advances `l_g = 206.748` mm along the tool axis, whose unit vector at
-`γ = 30°` is `(0, 0.866025, 0.500000)`, giving `(0.00, 855.36, 824.78)` mm. Verify it
+The grip point then advances `l_g = 124.049` mm along the tool axis, whose unit vector at
+`γ = 30°` is `(0, 0.866025, 0.500000)`, giving `(0.00, 783.74, 783.43)` mm. Verify it
 yourself:
 
 ```python
@@ -871,14 +892,106 @@ unparseable file falls back to `DEFAULT_STATE` outright.
 The main `Dum-E.py` GUI shares this file with `mind/mind.py` and mirrors the same
 six values to a root-level `robot_state.json` for convenient access. At startup it
 initializes that mirror from `mind/robot_state.json`; later GUI pose updates write both
-files. Command mode saves resolved commands; the joint-angle and XYZ modes save their
-validated pose when plotted or when an animation completes or is stopped. The stored
+files. The exception is Pick & place: its ten waypoints write only
+`mind/robot_state.json` unless **Mirror to servo** is enabled. Command mode saves
+resolved commands; the joint-angle and XYZ modes save their validated pose when plotted
+or when an animation completes or is stopped. The stored
 gripper value is the normalized closure (0 = open, 1 = closed), matching the visualization's
 0..1 input; legacy 0..100 opening percentages are inverted when reading an older file.
 
 Both files are written through `_write_json()`, which serialises to a sibling `.tmp` file
 and then renames it into place. The rename is atomic, so a crash or a full disk cannot
 leave a half-written state file behind.
+
+---
+
+## Ball pick-and-place demo
+
+The demo described in `pick_place_demo/ball_grabbing_plan.txt` is available both as
+a **Pick & place** mode inside `Dum-E.py` and as a standalone Tk/Matplotlib window:
+
+```bash
+python Dum-E.py                # select the "Pick & place" radio button
+python Dum-E-2finger.py        # same mode, two-finger gripper
+python pick_place_demo/ball_pick_place_demo.py
+```
+
+All three use the shared `pick_place_demo.pick_place_gui.PickPlaceController` and the
+active `RobotConfig`, so the spawn map, random drop, closure, wrist roll, state writes and
+collision geometry are identical. The standalone window is only a thin launcher, not a
+second implementation.
+
+There is no blue pick rectangle in the 3D view. Instead, a dedicated 2D
+top-down **reachability map** shows the XY area the arm can reach: a blue
+annulus around the excluded base at the origin, 300 mm grid guides, and the
+green drop tray for context. The inner radius uses the largest ball plus the
+5 mm collision margin, so every point in the blue area is safe for every random
+radius. The map is drawn to `±1200 mm`. Its outer radius follows the **J3 mode**
+selector: `auto` uses 95–1060 mm, while `down` uses 95–620 mm. Changing the mode
+redraws both the blue map and the thin 3D reach ring; if the selected spawn is
+outside the new range, the selection is cleared rather than silently moved.
+
+The 3D simulation view uses fixed X/Y limits of `±1200 mm` and a subtle
+`±1100 mm` simulation frame. Its box aspect is computed from the actual axis
+spans, so one millimetre is the same size on X, Y and Z, and an orthographic
+camera removes depth distortion. Clicking any coordinate in the blue map area
+places the ball at that exact XY point and previews a pose; it does not start
+the sequence. Clicks outside the reachable area are ignored. The picked
+coordinate stays selected until **Clear selection** is pressed. The drop point
+is sampled randomly inside the enlarged 140 × 120 mm green tray at
+`(400, 100)` mm, and the ball gets a fresh random radius of 20–40 mm on every
+preview/run. Every **Run sequence** rolls a fresh drop point and radius while
+keeping the picked spawn coordinate; drop centres keep the whole sphere inside
+the tray rim.
+
+The arm follows ten poses — Home, Hover-pick, Descend, Close, Lift,
+Hover-drop, Descend, Open, Lift, Home — while a solid, world-sized gold sphere
+rides with the gripper from Close until it is released into the green **drop**
+tray. Both hover poses sit at `max(z_pick, z_drop) + 150 = 190` mm. In the
+default `auto` mode, each pick and drop first tries the straight-down wrist
+(`joint3="down"`); wherever that is limit-valid, the hover stays directly above
+the ball and the descent is vertical. Only when the vertical pair is
+unreachable does the solver use the free wrist for the full annulus and back
+the hover XY off along the grasp tool axis, so the open fingers do not sweep
+through the ball at maximum reach. Selecting `down` makes the vertical posture
+mandatory: every non-Home pose satisfies
+`joint1 + joint2 + joint3 = -90°`, and the map is limited to the safe
+95–620 mm annulus. A direct down hover is only valid to 507.54 mm at 190 mm
+height, so far picks hover at 500 mm along the same azimuth and descend
+diagonally to the exact grasp point with the tool still vertical. The grasp
+itself reaches to 625.60 mm for a 40 mm ball. Runs use 110 frames (~1.8 s) with
+mirroring off, or 220 frames (~3.5 s) with mirroring on to keep the 0.2 s servo
+settle time. Full derivations are in
+`pick_place_demo/pick_place_calculations.md`.
+
+The arm also decides its own wrist twist. `world_aligned_roll()` computes, from
+each grasp pose, the `joint4` / `gripper_roll` command that keeps one finger
+world-aligned with its home direction, choosing the finger-equivalent angle
+closest to the current roll (`gripper_fingers` from the active config; two for
+`Dum-E-2finger.py`, three by default). That command is held through the matching hover and
+grasp poses. Home stays at `0`; `interpolate_joints()` animates each twist on the
+way into and out of those poses. A numeric `roll` argument still disables this
+choice for callers that want an explicit value.
+
+The fingers are modelled as 5 mm-radius capsules and the grasp height follows
+`surface + ball_radius`. Instead of closing fully (which drove the fingertips
+through the ball centre), the **Close** pose stops at the computed
+first-contact closure, so a finger never overlaps the sphere.
+
+The renderer's zero-roll frame is the arm plane's normal rather than a world
+reference, so base yaw no longer looks like a wrist twist and the visible
+finger orientation only changes when `joint4` is explicitly commanded. This
+applies to every GUI that shares `movements/robot_arm.py`.
+
+Each waypoint writes a complete six-key pose to `mind/robot_state.json`. The
+**Mirror to servo** checkbox is off by default; ticking it also writes the root
+`robot_state.json` watched by `servo_controller.py`, which can move real
+hardware. **Stop** cancels the remaining waypoints.
+
+The pure sequence logic lives in `movements/pick_place.py`; the shared GUI controller
+lives in `pick_place_demo/pick_place_gui.py`. Their tests are in `movements/test_robot_arm.py`,
+`pick_place_demo/ball_pick_place_test.py`, and `mind/test_dume_runtime.py`
+(`python -m unittest discover -s pick_place_demo -p '*_test.py'` for the demo suite).
 
 ---
 
@@ -890,6 +1003,7 @@ committed scripts — the rest were run ad hoc and are not in the repository.
 | Check | Where it lives | Result |
 |---|---|---|
 | Resolver suite | `mind/test_resolver.py` | **736 checks, 0 failed** |
+| Unittest suites | root / `movements` / `pick_place_demo` / `mind` | **31 + 40 + 59 + 44 passed, 0 failed** |
 | FK -> IK -> FK round-trip | `robot_arm.verify_fk_ik()` | **40 / 40** at 0.000000 mm |
 | Dataset prompt staleness | `mind/verify_model.py` | **0 stale rows** of 1716 |
 | End-to-end pipeline | `mind/verify_model.py` | **1679 / 1681** = 99.9% |
@@ -1013,10 +1127,11 @@ Every numeric claim in `movements/README.md` is now re-derived from
 `movements/robot_arm.py`, and every Python block in both documents executes as written.
 Trust the source code over any document for numeric values.
 
-### 10. `features_macro/hand_recognition.py` is empty
+### 10. `features_macro/` has been removed
 
-A 0-byte file. No MediaPipe, no OpenCV, no gesture recognition of any kind. The directory
-is a placeholder.
+The old `features_macro/hand_recognition.py` placeholder was a 0-byte file with no
+MediaPipe, OpenCV or gesture logic. Gesture control now lives in
+`vision/hand_recognition.py`.
 
 ### 11. `explain.txt` has been removed
 
@@ -1069,9 +1184,9 @@ stability but no longer affect their results.
 
 | Document | Contents | Reliability |
 |---|---|---|
-| `mind/README-DUM-E.txt` | Full parser and resolver reference, every rule, every regex | Current — assertion count corrected |
-| `movements/README.md` | Kinematics derivation, signed-radius reasoning, effective forearm | Corrected in this release — equations, examples and reach values all re-derived from source |
-| `vision/README.md` | Palm-pose IK control map, calibration, tuning and troubleshooting | Current |
+| `mind/README-DUM-E.txt` | Full parser and resolver reference, every rule, every regex | Current — presets, state-file ownership and verification figures corrected |
+| `movements/README.md` | Kinematics derivation, signed-radius reasoning, effective forearm | Current — equations, examples and reach values re-derived from source |
+| `vision/README.md` | Palm-pose IK control map, calibration, tuning and troubleshooting | Current — pinch-to-closure map corrected |
 | `keyboard_control/README.md` | Keyboard jog map, CLI/GUI options, simulator and safety notes | Current |
 | `mind/system_prompt.txt` | The model's exact contract | Source of truth |
 

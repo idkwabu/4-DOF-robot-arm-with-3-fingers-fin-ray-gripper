@@ -3,6 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
 import robot_arm as ra
 import robot_arm_gui as ragui
 from robot_arm_gui import RobotArmApp, _same_pose
@@ -101,7 +103,7 @@ class RobotArmFacadeTests(unittest.TestCase):
         self.assertTrue(math.isclose(max(radii), 50.0))
         self.assertEqual(min(radii), 0.0)
         self.assertTrue((zs == 0.0).all())
-        self.assertEqual(disk.kwargs["alpha"], 0.45)
+        self.assertEqual(disk.kwargs["alpha"], 1.0)
         self.assertTrue(
             any(
                 math.isclose(point.x, -50.0, abs_tol=1e-12)
@@ -110,6 +112,43 @@ class RobotArmFacadeTests(unittest.TestCase):
                 for point in points
             )
         )
+
+    def test_arm_links_are_solid_capped_tubes(self):
+        import matplotlib.pyplot as plt
+
+        figure = plt.figure()
+        axis = figure.add_subplot(111, projection="3d")
+        view = ra.RobotView(axis)
+
+        view.draw(ra.JointAngles(0.0, 45.0, -20.0, -60.0))
+
+        self.assertIsInstance(view._link_tubes, Poly3DCollection)
+        self.assertTrue(view._link_tubes.get_visible())
+        self.assertEqual(view._link_tubes.get_alpha(), 1.0)
+        self.assertEqual(
+            len(view._link_tube_verts), 4 * (ra.LINK_TUBE_SIDES + 2)
+        )
+        self.assertFalse(view._chain.get_visible())
+        plt.close(figure)
+
+    def test_view_uses_equal_mm_scale_for_unequal_limits(self):
+        import matplotlib.pyplot as plt
+
+        figure = plt.figure()
+        axis = figure.add_subplot(111, projection="3d")
+        view = ra.RobotView(axis)
+        limits = ((-1000.0, 1000.0), (-1000.0, 1000.0), (-150.0, 700.0))
+
+        view.draw(ra.HOME_ANGLES, None, 0.0, limits)
+
+        spans = [high - low for low, high in limits]
+        aspect = axis.get_box_aspect()
+        for span, axis_aspect in zip(spans, aspect):
+            self.assertTrue(math.isclose(
+                axis_aspect / aspect[0], span / spans[0], rel_tol=1e-9
+            ))
+        self.assertTrue(math.isinf(axis._focal_length))
+        plt.close(figure)
 
     def test_facade_forwards_four_joint_kinematics(self):
         config = ra.RobotConfig(l0=55.0)
@@ -227,6 +266,101 @@ class RobotArmFacadeTests(unittest.TestCase):
         self.assertEqual(unrolled.grip_point, rolled.grip_point)
         self.assertNotEqual(unrolled.fingertips, rolled.fingertips)
         self.assertEqual(rolled.gripper_roll, 90.0)
+
+    def test_world_aligned_roll_keeps_a_finger_world_fixed(self):
+        home = ra.JointAngles(90.0, 90.0, -60.0, -60.0, 0.0)
+        target = ra.solve_ik_limited(400.0, 0.0, 40.0, joint3="down")
+        roll = ra.world_aligned_roll(target, home_angles=home)
+        rolled = ra.JointAngles(
+            target.theta_base, target.joint1, target.joint2, target.joint3, roll
+        )
+
+        self.assertEqual(ra.world_aligned_roll(home, home_angles=home), 0.0)
+        self.assertNotAlmostEqual(roll, 0.0, places=3)
+
+        def finger_directions(angles):
+            pose = ra.gripper_pose(
+                angles.theta_base, angles.joint1, angles.joint2,
+                angles.joint3, opening=0.0, gripper_roll=angles.joint4,
+            )
+            base = pose.gripper_mount.coords()
+            directions = []
+            for path in pose.finger_paths:
+                point = path[0].coords()
+                vector = tuple(point[i] - base[i] for i in range(3))
+                length = math.sqrt(sum(value * value for value in vector))
+                directions.append(tuple(value / length for value in vector))
+            return directions
+
+        home_direction = finger_directions(home)[0]
+        alignments = [
+            sum(a * b for a, b in zip(home_direction, direction))
+            for direction in finger_directions(rolled)
+        ]
+        self.assertGreater(max(alignments), 0.99)
+
+    def test_world_aligned_roll_uses_tripod_symmetry_and_shortest_path(self):
+        home = ra.JointAngles(90.0, 90.0, -60.0, -60.0, 0.0)
+        target = ra.solve_ik_limited(1060.0, 0.0, 40.0, joint3="auto")
+        roll = ra.world_aligned_roll(target, home_angles=home)
+        nearest = ra.world_aligned_roll(
+            target, home_angles=home, current_roll=roll + 119.0
+        )
+
+        wrapped = math.degrees(math.atan2(
+            math.sin(math.radians(nearest - roll - 120.0)),
+            math.cos(math.radians(nearest - roll - 120.0)),
+        ))
+        self.assertAlmostEqual(wrapped, 0.0, places=6)
+        self.assertTrue(-180.0 < roll <= 180.0)
+
+    def test_zero_roll_follows_base_without_an_uncommanded_twist(self):
+        # joint1 + joint2 + joint3 == -90 deg: the tool points straight down.
+        # The old world-up reference collapsed here and snapped to world X.
+        first = ra.gripper_pose(0.0, 30.0, 0.0, -120.0, gripper_roll=0.0)
+        turned = ra.gripper_pose(90.0, 30.0, 0.0, -120.0, gripper_roll=0.0)
+
+        self.assertEqual(first.gripper_roll, 0.0)
+        self.assertEqual(turned.gripper_roll, 0.0)
+        self.assertAlmostEqual(first.axis[2], -1.0, places=9)
+
+        def relative_tips(pose):
+            return tuple(
+                (
+                    tip.x - pose.grip_point.x,
+                    tip.y - pose.grip_point.y,
+                    tip.z - pose.grip_point.z,
+                )
+                for tip in pose.fingertips
+            )
+
+        rotated = tuple((-y, x, z) for x, y, z in relative_tips(first))
+        for actual, expected in zip(relative_tips(turned), rotated):
+            for got, want in zip(actual, expected):
+                self.assertAlmostEqual(got, want, places=6)
+
+    def test_zero_roll_basis_does_not_spin_when_the_tool_pitches(self):
+        base = 35.0
+        poses = (
+            ra.gripper_pose(base, 30.0, 0.0, -120.0, gripper_roll=0.0),
+            ra.gripper_pose(base, 60.0, 0.0, -90.0, gripper_roll=0.0),
+        )
+
+        def first_finger_radial(pose):
+            start = pose.finger_paths[0][0]
+            vector = (
+                start.x - pose.gripper_mount.x,
+                start.y - pose.gripper_mount.y,
+                start.z - pose.gripper_mount.z,
+            )
+            norm = math.sqrt(sum(value * value for value in vector))
+            return tuple(value / norm for value in vector)
+
+        radians = math.radians(base)
+        expected = (math.sin(radians), -math.cos(radians), 0.0)
+        for pose in poses:
+            for got, want in zip(first_finger_radial(pose), expected):
+                self.assertAlmostEqual(got, want, places=9)
 
     def test_roll_limit_ik_preservation_and_shortest_path_interpolation(self):
         self.assertTrue(ra.check_joint_limits(0.0, 0.0, 0.0, 0.0, gripper_roll=180.0))

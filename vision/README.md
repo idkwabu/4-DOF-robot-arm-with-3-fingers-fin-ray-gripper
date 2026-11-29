@@ -40,7 +40,7 @@ move the arm continuously.
 | Palm up/down | Same palm centre, image `y` | height (`z`) | Up in the image raises the grip point, scaled by `--height-span` |
 | Palm tilt / pitch | Tilt of the 3D palm normal | `joint3` | Wrist pitch, offset from the neutral `joint3` angle |
 | Palm roll | Rotation of the palm normal about the forearm axis | `gripper_roll` | Roll, offset from the neutral `gripper_roll` |
-| Thumb–index pinch | Thumb-tip/index-tip distance divided by hand size | `gripper` | Pinched = 0, neutral pinch = captured gripper value, wider = up to 1.0 |
+| Thumb–index pinch | Thumb-tip/index-tip distance divided by hand size | `gripper` | Pinched = 1 (closed), neutral pinch = captured gripper value, wider = toward 0 (open) |
 
 At neutral, every mapped value equals the arm pose captured during calibration. Moving away
 from neutral changes the corresponding output proportionally; the controller never snaps to

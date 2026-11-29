@@ -2,6 +2,7 @@ import math
 import unittest
 
 from view_limits import (
+    box_aspect_for_limits,
     contains_origin,
     grid_ticks,
     origin_centered_limits,
@@ -47,6 +48,20 @@ class GridTicksTests(unittest.TestCase):
     def test_invalid_step_is_rejected(self):
         with self.assertRaises(ValueError):
             grid_ticks(-1.0, 1.0, 0.0)
+
+
+class BoxAspectTests(unittest.TestCase):
+    def test_box_aspect_follows_the_axis_spans(self):
+        limits = ((-1000.0, 1000.0), (-1000.0, 1000.0), (-150.0, 700.0))
+
+        self.assertEqual(box_aspect_for_limits(limits), (2000.0, 2000.0, 850.0))
+        self.assertEqual(box_aspect_for_limits(((-1.0, 1.0),) * 3), (2.0, 2.0, 2.0))
+
+    def test_box_aspect_rejects_invalid_limits(self):
+        with self.assertRaises(ValueError):
+            box_aspect_for_limits(((-1.0, 1.0),) * 2)
+        with self.assertRaises(ValueError):
+            box_aspect_for_limits(((-1.0, 1.0),) * 2 + ((2.0, 2.0),))
 
 
 class ZoomLimitsTests(unittest.TestCase):

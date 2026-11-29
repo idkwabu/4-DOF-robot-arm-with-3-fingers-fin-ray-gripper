@@ -19,7 +19,10 @@ to L1, and joint3 tilts L3 relative to L2.
 The grip point is the on-axis centroid of the three fingertips, so forward
 and inverse kinematics target the object centre.
 The fifth joint, joint4 (formerly gripper_roll), rotates the finger layout
-around the tool axis without changing the grip-point position.
+around the tool axis without changing the grip-point position.  Zero roll is
+arm-aligned: its reference is the arm plane's normal (radial x world-up), which
+follows base yaw and stays stable when the tool points straight down.  No twist
+appears unless joint4 is explicitly commanded.
 
 The radial projection is signed. A folded arm can project behind the base,
 in which case an IK solution may return a base azimuth shifted by 180 degrees.
@@ -40,7 +43,11 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from robot_contract import JOINT_LIMITS
-from view_limits import GRID_STEP_MM, grid_ticks as _world_grid_ticks
+from view_limits import (
+    GRID_STEP_MM,
+    box_aspect_for_limits,
+    grid_ticks as _world_grid_ticks,
+)
 
 # =====================================================================
 # 2. ROBOT CONFIGURATION  (the single place robot dimensions live)
@@ -72,6 +79,9 @@ FINGER_OPENING_DEG: float = 30.0  # how far the whole finger swings off the tool
 FINGER_CURL_DEG: float = 60.0
 # Normalized closure: 0 = fully open, 1 = closed (tips meet on the tool axis).
 GRIPPER_OPENING: float = 0.0
+
+# Fixed world direction used when a pose asks for world-aligned finger roll.
+WORLD_ROLL_REFERENCE: Tuple[float, float, float] = (1.0, 0.0, 0.0)
 
 # Finger base ring radius.  The three fingers sit on a circle around the tool
 # axis rather than sharing one point, which is what lets a curled finger close
@@ -295,6 +305,24 @@ def _grip_parameters(config: RobotConfig, opening: float | None = None) -> Tuple
 
 FINGER_PATH_SAMPLES: int = 12
 
+# Physical thickness of a finger.  Collision checks treat each finger as a
+# capsule of this radius around its centreline, not as a zero-width line.
+FINGER_RADIUS_MM: float = 5.0
+
+# Visual solidity.  Links and fingers are drawn as capped, shaded tubes so the
+# arm reads as a physical object instead of see-through 2D lines.  The grid and
+# optional drop zone stay translucent because they are guides, not hardware.
+LINK_RADIUS_MM: float = 12.0
+LINK_TUBE_SIDES: int = 12
+FINGER_TUBE_SIDES: int = 12
+PALM_RADIUS_MM: float = 8.0
+# Poly3DCollection(shade=True) needs a non-empty, non-degenerate polygon at
+# construction time.  The first draw replaces it with the real solid geometry.
+_SOLID_PLACEHOLDER_VERTS = (
+    ((0.0, 0.0, 0.0), (1e-6, 0.0, 0.0),
+     (1e-6, 1e-6, 0.0), (0.0, 1e-6, 0.0)),
+)
+
 
 def _finger_curl(config: RobotConfig) -> float:
     """Total inward curl of one rigid finger, in radians."""
@@ -397,6 +425,96 @@ def _finger_arc(
     return tuple(points)
 
 
+def _point_segment_distance(
+    point: CartesianPoint,
+    start: CartesianPoint,
+    end: CartesianPoint,
+) -> float:
+    """Shortest distance from a point to a finite line segment, in mm."""
+    px = point.coords()
+    a = start.coords()
+    b = end.coords()
+    d = tuple(b[i] - a[i] for i in range(3))
+    length_sq = sum(value * value for value in d)
+    if length_sq <= 0.0:
+        return math.dist(px, a)
+    t = sum((px[i] - a[i]) * d[i] for i in range(3)) / length_sq
+    t = max(0.0, min(1.0, t))
+    closest = tuple(a[i] + t * d[i] for i in range(3))
+    return math.dist(px, closest)
+
+
+def finger_clearance(
+    closure: float,
+    config: RobotConfig = DEFAULT_CONFIG,
+) -> float:
+    """Shortest grip-point-to-finger-centreline distance for a closure value.
+
+    The value depends only on the gripper geometry, so a local frame is enough.
+    A finger capsule touches a centred ball when this equals the ball radius
+    plus :data:`FINGER_RADIUS_MM`.
+    """
+    spread_rad, _, grip_depth, n_fingers = _gripper_pose_params(config, closure)
+    mount = CartesianPoint(0.0, 0.0, 0.0)
+    centre = CartesianPoint(0.0, 0.0, grip_depth)
+    axis = (0.0, 0.0, 1.0)
+    best = math.inf
+    for k in range(n_fingers):
+        azimuth = 2.0 * math.pi * k / n_fingers
+        radial = (math.cos(azimuth), math.sin(azimuth), 0.0)
+        path = _finger_arc(mount, axis, radial, spread_rad, config)
+        for start, end in zip(path, path[1:]):
+            best = min(best, _point_segment_distance(centre, start, end))
+    return best
+
+
+def closure_for_ball_radius(
+    ball_radius: float,
+    finger_radius: float = FINGER_RADIUS_MM,
+    config: RobotConfig = DEFAULT_CONFIG,
+) -> float:
+    """Closure value that makes the fingers just touch a centred sphere."""
+    radius = float(ball_radius)
+    finger = float(finger_radius)
+    if radius <= 0.0:
+        raise ValueError("ball_radius must be positive.")
+    if finger < 0.0:
+        raise ValueError("finger_radius cannot be negative.")
+    maximum_radius = finger_clearance(0.0, config) - finger
+    if radius > maximum_radius + 1e-9:
+        raise ValueError(
+            f"Ball radius {radius:g} mm is too large for this gripper; "
+            f"maximum is about {maximum_radius:.1f} mm."
+        )
+    target = radius + finger
+    low, high = 0.0, 1.0
+    for _ in range(60):
+        middle = (low + high) / 2.0
+        if finger_clearance(middle, config) >= target:
+            low = middle
+        else:
+            high = middle
+    return low
+
+
+def min_finger_distance(
+    angles: JointAngles,
+    opening: float | None,
+    ball_centre: CartesianPoint,
+    config: RobotConfig = DEFAULT_CONFIG,
+) -> float:
+    """Shortest distance from a ball centre to the posed finger centrelines."""
+    gripper = gripper_pose(
+        angles.theta_base, angles.joint1, angles.joint2, angles.joint3,
+        config, opening, angles.joint4,
+    )
+    best = math.inf
+    for path in gripper.finger_paths:
+        for start, end in zip(path, path[1:]):
+            best = min(best, _point_segment_distance(ball_centre, start, end))
+    return best
+
+
 # =====================================================================
 # 5. FORWARD KINEMATICS
 # =====================================================================
@@ -443,6 +561,37 @@ def _fk_parts(
     return base, joint1_pos, joint2_pos, joint3_pos, gripper_mount
 
 
+def _gripper_zero_roll_reference(
+    theta_base: float,
+    ax: Tuple[float, float, float],
+) -> Tuple[float, float, float]:
+    """Zero-roll finger reference, locked to the arm plane.
+
+    The old world-up reference collapsed when the tool pointed straight down
+    and fell back to world X, which looked like an uncommanded roll as the base
+    yawed.  The arm plane's normal is perpendicular to every reachable tool
+    axis, follows the base, and never degenerates.  The radial direction is a
+    fallback only for an axis outside this arm's radial-Z plane.
+    """
+    cb = math.cos(theta_base)
+    sb = math.sin(theta_base)
+    candidates = (
+        (sb, -cb, 0.0),  # radial x world-up: the arm-plane normal
+        (cb, sb, 0.0),
+        (0.0, 0.0, 1.0),
+    )
+    for candidate in candidates:
+        dot = sum(candidate[i] * ax[i] for i in range(3))
+        projected = tuple(candidate[i] - dot * ax[i] for i in range(3))
+        norm = math.sqrt(sum(value * value for value in projected))
+        if norm > 1e-9:
+            return cast(
+                Tuple[float, float, float],
+                tuple(value / norm for value in projected),
+            )
+    return (1.0, 0.0, 0.0)  # unreachable for a unit tool axis
+
+
 def _gripper_pose(
     theta_base: float, joint1: float, joint2: float, joint3_angle: float,
     config: RobotConfig, opening: float | None = None, gripper_roll: float = 0.0,
@@ -465,15 +614,8 @@ def _gripper_pose(
         math.sin(gripper_angle),
     )
 
-    if abs(ax[2]) < 0.9999:
-        ref = (0.0, 0.0, 1.0)
-    else:
-        ref = (1.0, 0.0, 0.0)
-    u0 = _cross3(ax, ref)
-    u0 = cast(
-        Tuple[float, float, float],
-        tuple(c / math.sqrt(sum(c * c for c in u0)) for c in u0),
-    )
+    # Zero roll is arm-aligned, so base yaw no longer looks like wrist roll.
+    u0 = _gripper_zero_roll_reference(theta_base, ax)
     v0 = _cross3(ax, u0)
     roll = math.radians(gripper_roll)
     u0, v0 = (
@@ -570,6 +712,100 @@ def gripper_pose(
     return _gripper_pose(
         _to_rad(theta_base), _to_rad(joint1), _to_rad(joint2), _to_rad(joint3),
         config, opening, gripper_roll,
+    )
+
+
+def _wrap_deg(value: float) -> float:
+    """Normalize a degree angle to (-180, 180]."""
+    return math.degrees(_wrap_angle(math.radians(float(value))))
+
+
+def _absolute_world_roll(
+    angles: JointAngles,
+    reference: Tuple[float, float, float],
+    config: RobotConfig,
+) -> float:
+    """Zero-relative roll that aligns one finger with ``reference`` in world XY."""
+    theta = _to_rad(angles.theta_base)
+    pose = _gripper_pose(
+        theta, _to_rad(angles.joint1), _to_rad(angles.joint2),
+        _to_rad(angles.joint3), config, 0.0, 0.0,
+    )
+    axis = pose.axis
+    u0 = _gripper_zero_roll_reference(theta, axis)
+    v0 = _cross3(axis, u0)
+
+    wanted = tuple(float(value) for value in reference)
+    for candidate in (wanted, (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), u0):
+        dot = sum(value * axis[i] for i, value in enumerate(candidate))
+        projected = tuple(
+            value - dot * axis[i] for i, value in enumerate(candidate)
+        )
+        norm = math.sqrt(sum(value * value for value in projected))
+        if norm > 1e-9:
+            break
+    else:
+        return 0.0  # degenerate tool frame; zero roll is the only sane choice
+
+    projected = tuple(value / norm for value in projected)
+    angle = math.degrees(math.atan2(
+        sum(value * v0[i] for i, value in enumerate(projected)),
+        sum(value * u0[i] for i, value in enumerate(projected)),
+    ))
+    return _wrap_deg(angle)
+
+
+def _finger_zero_direction(
+    angles: JointAngles,
+    config: RobotConfig = DEFAULT_CONFIG,
+) -> Tuple[float, float, float]:
+    """World direction of finger 0 for a pose, including its commanded roll."""
+    theta = _to_rad(angles.theta_base)
+    pose = _gripper_pose(
+        theta, _to_rad(angles.joint1), _to_rad(angles.joint2),
+        _to_rad(angles.joint3), config, 0.0, 0.0,
+    )
+    u0 = _gripper_zero_roll_reference(theta, pose.axis)
+    v0 = _cross3(pose.axis, u0)
+    roll = math.radians(angles.joint4)
+    return cast(
+        Tuple[float, float, float],
+        tuple(u0[i] * math.cos(roll) + v0[i] * math.sin(roll)
+              for i in range(3)),
+    )
+
+
+def world_aligned_roll(
+    angles: JointAngles,
+    *,
+    home_angles: JointAngles | None = None,
+    current_roll: float = 0.0,
+    reference: Tuple[float, float, float] = WORLD_ROLL_REFERENCE,
+    config: RobotConfig = DEFAULT_CONFIG,
+) -> float:
+    """Commanded ``gripper_roll`` that keeps a finger world-aligned.
+
+    The fixed world direction is finger 0 at ``home_angles`` when supplied, so
+    home keeps its saved roll.  The target pose's tool axis and zero-roll
+    finger frame then give ``gripper_fingers`` equivalent commands; the one
+    closest to ``current_roll`` is chosen so interpolation takes the shortest
+    path and does not spin the wrist unnecessarily.
+    """
+    world_reference = (
+        _finger_zero_direction(home_angles, config)
+        if home_angles is not None
+        else tuple(float(value) for value in reference)
+    )
+    target = _absolute_world_roll(angles, world_reference, config)
+    count = max(1, int(config.gripper_fingers))
+    candidates = [
+        _wrap_deg(target + 360.0 * index / count)
+        for index in range(count)
+    ]
+    current = _wrap_deg(current_roll)
+    return min(
+        candidates,
+        key=lambda value: abs(_wrap_deg(value - current)),
     )
 
 
@@ -1018,6 +1254,46 @@ def requires_joint_limits(
     return JointAngles(theta_base, joint1, joint2, joint3, gripper_roll)
 
 
+def solve_ik_limited(
+    x: float,
+    y: float,
+    z: float,
+    *,
+    config: RobotConfig = DEFAULT_CONFIG,
+    joint2_up: bool = True,
+    joint3: float | str = "down",
+    opening: float | None = 0.0,
+    gripper_roll: float = 0.0,
+) -> JointAngles:
+    """IK that retries the opposite elbow and rejects out-of-limit poses.
+
+    The animation and its tests both need the same "try the requested elbow,
+    then the other one, then reject an unreachable/invalid target" behaviour.
+    Keeping it here avoids two drifting copies in GUI code.
+    """
+    last_error = ""
+    for branch in (joint2_up, not joint2_up):
+        try:
+            angles = inverse_kinematics(
+                x, y, z,
+                joint2_up=branch, config=config, opening=opening,
+                joint3=joint3, gripper_roll=gripper_roll,
+            )
+        except ValueError as exc:
+            last_error = str(exc)
+            continue
+        if check_joint_limits(
+            angles.theta_base, angles.joint1, angles.joint2, angles.joint3,
+            config, angles.joint4,
+        ):
+            return angles
+        last_error = "a joint left its configured range"
+    raise ValueError(
+        f"No limit-valid pose reaches ({x:.1f}, {y:.1f}, {z:.1f}) mm. "
+        + (f"Last reason: {last_error}" if last_error else "")
+    )
+
+
 # =====================================================================
 # 9. FK -> IK -> FK VERIFICATION
 # =====================================================================
@@ -1125,6 +1401,80 @@ def verify_fk_ik(
 
 BASE_RADIUS_MM: float = 50.0
 
+# Radius of the ball used by the pick-and-place demo.  Kept here so the visual
+# sphere and the kinematic grasp centre share one physical value.
+BALL_RADIUS_MM: float = 30.0
+
+# Unit-sphere mesh for the ball marker.  The vertices are translated and scaled
+# per frame, so the ball is a real world-sized object rather than a pixel dot.
+def _unit_sphere_verts(longitudes: int = 20, latitudes: int = 10) -> Tuple:
+    u = np.linspace(0.0, 2.0 * math.pi, longitudes + 1)
+    v = np.linspace(0.0, math.pi, latitudes + 1)
+    xs = np.sin(v)[:, None] * np.cos(u)[None, :]
+    ys = np.sin(v)[:, None] * np.sin(u)[None, :]
+    zs = np.cos(v)[:, None] * np.ones_like(u)[None, :]
+    verts = []
+    for i in range(latitudes):
+        for j in range(longitudes):
+            verts.append((
+                (float(xs[i, j]), float(ys[i, j]), float(zs[i, j])),
+                (float(xs[i + 1, j]), float(ys[i + 1, j]), float(zs[i + 1, j])),
+                (float(xs[i + 1, j + 1]), float(ys[i + 1, j + 1]),
+                 float(zs[i + 1, j + 1])),
+                (float(xs[i, j + 1]), float(ys[i, j + 1]), float(zs[i, j + 1])),
+            ))
+    return tuple(verts)
+
+
+def _tube_segment_verts(
+    start: CartesianPoint,
+    end: CartesianPoint,
+    radius: float,
+    sides: int = FINGER_TUBE_SIDES,
+    caps: bool = True,
+) -> Tuple:
+    """Polygons for one capped cylindrical segment.
+
+    Side quads make the tube; end caps stop a joint or fingertip from looking
+    hollow.  Caps are separate polygons because a cylinder ring is not a quad.
+    """
+    if sides < 3:
+        raise ValueError(f"tube sides must be >= 3, got {sides}.")
+    a = np.asarray(start.coords(), dtype=float)
+    b = np.asarray(end.coords(), dtype=float)
+    direction = b - a
+    length = np.linalg.norm(direction)
+    if length <= 1e-9:
+        return ()
+    axis = direction / length
+    reference = np.array((0.0, 0.0, 1.0)) if abs(axis[2]) < 0.9 else np.array((1.0, 0.0, 0.0))
+    u = np.cross(axis, reference)
+    u /= np.linalg.norm(u)
+    v = np.cross(axis, u)
+    angles = np.linspace(0.0, 2.0 * math.pi, sides, endpoint=False)
+    ring_a = a[:, None] + radius * (
+        u[:, None] * np.cos(angles)[None, :] + v[:, None] * np.sin(angles)[None, :]
+    )
+    ring_b = b[:, None] + radius * (
+        u[:, None] * np.cos(angles)[None, :] + v[:, None] * np.sin(angles)[None, :]
+    )
+
+    def xyz(array: np.ndarray, index: int) -> Tuple[float, float, float]:
+        return (float(array[0, index]), float(array[1, index]),
+                float(array[2, index]))
+
+    quads = []
+    for j in range(sides):
+        nxt = (j + 1) % sides
+        quads.append((xyz(ring_a, j), xyz(ring_a, nxt),
+                      xyz(ring_b, nxt), xyz(ring_b, j)))
+    if caps:
+        # u x v == axis, so reversing the start ring faces outward at -axis.
+        quads.append(tuple(xyz(ring_a, j) for j in reversed(range(sides))))
+        quads.append(tuple(xyz(ring_b, j) for j in range(sides)))
+    return tuple(quads)
+
+
 # Wall-clock paced animation: extra samples make motion smoother without
 # making the move longer. A slow redraw skips frames instead of stretching it.
 VIZ_ANIM_FRAMES = 60
@@ -1151,10 +1501,13 @@ def _set_equal_aspect(ax, points) -> None:
 
 
 def _apply_limits(ax, limits) -> None:
-    """Set all three axis limits from a ``(x, y, z)`` tuple of (min, max) pairs."""
+    """Set axis limits and keep one millimetre equal on every axis."""
     ax.set_xlim(*limits[0])
     ax.set_ylim(*limits[1])
     ax.set_zlim(*limits[2])
+    set_box_aspect = getattr(ax, "set_box_aspect", None)
+    if callable(set_box_aspect):
+        set_box_aspect(box_aspect_for_limits(limits))
 
 
 def _plot_points_for_pose(
@@ -1268,15 +1621,24 @@ class RobotView:
         ax,
         config: RobotConfig = DEFAULT_CONFIG,
         grid_span: float | None = None,
+        zones: Sequence | None = None,
+        ball_radius: float = BALL_RADIUS_MM,
     ) -> None:
         self.ax = ax
         self.cfg = config
         self.grid_span = grid_span
+        self.ball_radius = float(ball_radius)
+        self._unit_ball_verts = _unit_sphere_verts()
+        self._ball_verts = ()
         self._grid_span = None
         self._limits = None
+        # Optional pick/drop zones are drawn in _build so they survive clear().
+        self._pick_place_zones: tuple = tuple(zones or ())
         self._build()
 
     def _build(self) -> None:
+        from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
         ax = self.ax
         ax.clear()
 
@@ -1301,11 +1663,11 @@ class RobotView:
             for label, colour in (("X", "r"), ("Y", "g"), ("Z", "b"))
         )
 
-        # Origin marker, the fixed L0 column and the visual-only post below it.
+        # Origin marker and the visual-only post below it.  L0 itself is part
+        # of the solid link mesh built during draw().
         ax.plot([0], [0], [0], linestyle="None", marker="o",
                 color="k", markersize=8)
         ax.text(0, 0, 0, "O", color="k", fontsize=8)
-        ax.plot([0, 0], [0, 0], [0, self.cfg.l0], color="k", linewidth=5)
         ax.plot([0, 0], [0, 0], [0, -axis_len * 0.2], color="k", linewidth=3)
 
         radius, theta = np.meshgrid(
@@ -1317,11 +1679,80 @@ class RobotView:
             radius * np.sin(theta),
             np.zeros_like(radius),
             color="dimgray",
-            alpha=0.45,
+            alpha=1.0,
             linewidth=0,
             shade=False,
             label=f"base platform (R={BASE_RADIUS_MM:g} mm)",
         )
+
+        # Optional pick/drop zones.  These are built here (not per frame) so a
+        # redraw only has to move the ball marker.  Zone objects are duck-typed:
+        # name, kind, center_x/y, half_x/y, surface_z, color, rim_height.
+        self._zone_labels = []
+        for zone in getattr(self, "_pick_place_zones", ()):
+            cx = float(getattr(zone, "center_x", 0.0))
+            cy = float(getattr(zone, "center_y", 0.0))
+            hx = float(getattr(zone, "half_x", 0.0))
+            hy = float(getattr(zone, "half_y", 0.0))
+            surface = float(getattr(zone, "surface_z", 0.0))
+            colour = str(getattr(zone, "color", "tab:blue"))
+            rim = max(0.0, float(getattr(zone, "rim_height", 0.0)))
+            gx, gy = np.meshgrid([cx - hx, cx + hx], [cy - hy, cy + hy])
+            ax.plot_surface(
+                gx, gy, np.full_like(gx, surface),
+                color=colour, alpha=0.30, linewidth=0, shade=False,
+                label=str(getattr(zone, "name", "zone")),
+            )
+            corners = (
+                (cx - hx, cy - hy), (cx + hx, cy - hy),
+                (cx + hx, cy + hy), (cx - hx, cy + hy),
+            )
+            outline = [(CartesianPoint(x, y, surface + rim))
+                       for x, y in corners]
+            outline.append(outline[0])
+            if rim > 0.0:
+                for x, y in corners:
+                    outline.extend((
+                        CartesianPoint(x, y, surface),
+                        CartesianPoint(x, y, surface + rim),
+                        CartesianPoint(x, y, surface),
+                    ))
+            ox, oy, oz = self._joined_arrays([outline])
+            ax.plot(ox, oy, oz, color=colour, linewidth=1.8)
+            label = ax.text(
+                cx, cy, surface + rim + 10.0,
+                str(getattr(zone, "name", "zone")), color=colour, fontsize=8,
+            )
+            self._zone_labels.append(label)
+
+        # Arm links are solid capped tubes, not see-through 2D polylines.
+        # Vertices are refreshed from FK every frame, like the finger tubes.
+        self._link_tubes = Poly3DCollection(
+            _SOLID_PLACEHOLDER_VERTS, facecolors="dimgray", edgecolors="none",
+            linewidths=0, shade=True, alpha=1.0, zsort="average",
+        )
+        self._link_tubes.set_visible(False)
+        self._link_tube_verts = ()
+        ax.add_collection3d(self._link_tubes)
+
+        # A real, world-sized sphere: a flat point marker did not scale with
+        # the arm and made the ball look like a dot rather than an object.
+        self._ball = Poly3DCollection(
+            self._unit_ball_verts, facecolors="gold",
+            linewidths=0, shade=True, alpha=1.0, zsort="average",
+        )
+        self._ball.set_visible(False)
+        ax.add_collection3d(self._ball)
+
+        # Fingers and palm are capped tubes, not zero-width lines: draw the same
+        # radius the collision checks use so a touch looks like a touch.
+        self._finger_tubes = Poly3DCollection(
+            _SOLID_PLACEHOLDER_VERTS, facecolors="tab:cyan", edgecolors="none",
+            linewidths=0, shade=True, alpha=1.0, zsort="average",
+        )
+        self._finger_tubes.set_visible(False)
+        self._finger_tube_verts = ()
+        ax.add_collection3d(self._finger_tubes)
 
         # Numeric labels along the grid edges make the physical scale readable.
         self._tick_labels = {
@@ -1333,13 +1764,18 @@ class RobotView:
         }
 
         self._grid = line(color="gray", linewidth=0.6, alpha=0.35)
+        # Centreline overlays are hidden now that the solids occupy the same
+        # space.  Keep the artists so existing callers and tests still work.
         self._chain = line(color="k", linewidth=4)
+        self._chain.set_visible(False)
         self._joints = line(linestyle="None", marker="o", markersize=7,
                             color="tab:orange")
         self._finger_paths = line(color="tab:cyan", linewidth=1.6)
+        self._finger_paths.set_visible(False)
         self._finger_tips = line(linestyle="None", marker="o", markersize=4,
                                  color="tab:cyan")
         self._palm = line(color="dimgray", linewidth=2)
+        self._palm.set_visible(False)
         self._grip = line(linestyle="None", marker="o", markersize=3,
                           color="tab:red")
         self._target = line(color="tab:red", linestyle=":", linewidth=1)
@@ -1351,13 +1787,55 @@ class RobotView:
             ha="center", va="top", fontsize=8,
         )
 
-        ax.set_box_aspect((1.0, 1.0, 1.0))
+        # Orthographic projection keeps a link's on-screen length independent
+        # of its depth; _apply_limits sets the equal-mm box aspect per view.
+        set_proj_type = getattr(ax, "set_proj_type", None)
+        if callable(set_proj_type):
+            set_proj_type("ortho")
         ax.set_axis_off()
 
     def clear(self) -> None:
         """Blank the canvas and rebuild the reusable artists."""
         self._limits = None
         self._build()
+
+    def draw_pick_place(
+        self,
+        zones: Sequence | None = None,
+        ball: CartesianPoint | None = None,
+        ball_radius: float | None = None,
+    ) -> bool:
+        """Show optional pick/drop zones and the ball marker.
+
+        Pass ``zones`` once (or whenever they change); their surfaces are built
+        into the axes, so only the ball moves per frame.  ``ball_radius`` lets
+        each run draw its own randomly sized sphere.  Returns True when the
+        axes had to be rebuilt, meaning the caller should redraw the arm.
+        """
+        if ball_radius is not None:
+            self.ball_radius = float(ball_radius)
+        rebuilt = False
+        if zones is not None:
+            updated = tuple(zones)
+            if updated != self._pick_place_zones:
+                self._pick_place_zones = updated
+                self._limits = None
+                self._build()
+                rebuilt = True
+        if ball is None:
+            self._ball.set_visible(False)
+        else:
+            radius = self.ball_radius
+            cx, cy, cz = ball.x, ball.y, ball.z
+            verts = tuple(
+                tuple((cx + radius * x, cy + radius * y, cz + radius * z)
+                      for x, y, z in quad)
+                for quad in self._unit_ball_verts
+            )
+            self._ball.set_verts(verts)
+            self._ball_verts = verts
+            self._ball.set_visible(True)
+        return rebuilt
 
     @staticmethod
     def _arrays(points: Sequence[CartesianPoint]) -> Tuple[np.ndarray, ...]:
@@ -1526,8 +2004,19 @@ class RobotView:
             a_rad.theta_base, a_rad.joint1, a_rad.joint2, a_rad.joint3,
             self.cfg, opening, angles.gripper_roll,
         )
-        chain = [joint1_pos, joint2_pos, joint3, gripper_mount]
-        self._chain.set_data_3d(*self._arrays(chain))
+        chain = [base, joint1_pos, joint2_pos, joint3, gripper_mount]
+        link_verts = []
+        for start, end in zip(chain, chain[1:]):
+            link_verts.extend(
+                _tube_segment_verts(
+                    start, end, LINK_RADIUS_MM, LINK_TUBE_SIDES
+                )
+            )
+        self._link_tube_verts = tuple(link_verts)
+        self._link_tubes.set_verts(self._link_tube_verts)
+        self._link_tubes.set_visible(bool(self._link_tube_verts))
+        # Keep the invisible centreline artist in sync for older callers.
+        self._chain.set_data_3d(*self._arrays(chain[1:]))
         self._joints.set_data_3d(*self._arrays([joint1_pos, joint2_pos, joint3]))
         paths = gripper.finger_paths or tuple(
             (gripper_mount, tip) for tip in gripper.fingertips
@@ -1541,6 +2030,26 @@ class RobotView:
         ]
         if len(bases) >= 2:
             palm_groups.append(bases + [bases[0]])
+
+        tube_verts = []
+        for path in paths:
+            for start, end in zip(path, path[1:]):
+                tube_verts.extend(
+                    _tube_segment_verts(
+                        start, end, FINGER_RADIUS_MM, FINGER_TUBE_SIDES
+                    )
+                )
+        for group in palm_groups:
+            for start, end in zip(group, group[1:]):
+                tube_verts.extend(
+                    _tube_segment_verts(
+                        start, end, PALM_RADIUS_MM, FINGER_TUBE_SIDES
+                    )
+                )
+        self._finger_tube_verts = tuple(tube_verts)
+        self._finger_tubes.set_verts(self._finger_tube_verts)
+        self._finger_tubes.set_visible(bool(self._finger_tube_verts))
+
         self._palm.set_data_3d(*self._joined_arrays(palm_groups))
         self._grip.set_data_3d(*self._arrays([gripper.grip_point]))
         if target is not None:

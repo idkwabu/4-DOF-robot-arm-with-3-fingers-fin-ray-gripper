@@ -22,6 +22,10 @@ The fifth commanded joint, `gripper_roll` (`−180°..180°`, default `0°`), ro
 finger layout around the tool axis. It changes finger locations and is included in
 joint-limit checks and shortest-path pose interpolation, but does not move the grip
 point or change position-only IK. IK preserves a supplied roll (default `0°`).
+`world_aligned_roll()` can compute a commanded roll that keeps a finger pointing in
+the same world direction as at home; symmetry from `config.gripper_fingers` and the
+current roll select the shortest equivalent command (three fingers by default, two
+in `Dum-E-2finger.py`).
 
 > **Reach envelope:** the envelope depends on `joint3`, because the effective
 > forearm `m` is measured from `L2` along a direction set by that joint. It does
@@ -74,9 +78,13 @@ pip install numpy matplotlib
 
 The kinematics interface uses these files:
 - `robot_arm.py` — the kinematics core (import it as a library, run it as a CLI).
+- `pick_place.py` — pure ten-waypoint ball sequence, frame interpolation and
+  world-fixed roll policy; IK/FK are injected so it never imports Tk or JSON.
 - `robot_arm_gui.py` — the tkinter desktop UI (imports `robot_arm`).
 - `robot_arm_2finger_gui.py` — the same simulator configured with two
   diametrically opposed fingers; all arm and finger dimensions stay unchanged.
+- `../pick_place_demo/pick_place_gui.py` — shared pick-place controller used by both the main
+  `Dum-E.py` mode and the standalone demo launcher.
 - `../robot_contract.py` — shared joint limits for the robot interfaces.
 
 ---
@@ -90,6 +98,19 @@ python robot_arm.py
 For the two-finger variant, run `python robot_arm_2finger_gui.py` from the
 `movements` directory. It uses the same FK/IK and dimensions as the default
 three-finger simulation; only the number of symmetrically spaced fingers changes.
+`python ../Dum-E-2finger.py` runs the full main GUI with `gripper_fingers=2`, so its
+Pick & place mode uses the same two-finger closure and roll geometry.
+
+`pick_place.py` is consumed by `../Dum-E.py` (Pick & place mode) and by the thin
+standalone launcher in `../pick_place_demo/`. Both pass the active `RobotConfig` into
+sequence building, hover backoff and grasp closure; there is no separate two-finger
+pick-place implementation. The shared GUI exposes an `auto`/`down` **J3 mode**
+selector: `auto` uses the 95–1060 mm annulus and prefers a vertical approach with a
+free-wrist fallback, while `down` uses the safe 95–620 mm annulus and requires
+`joint1 + joint2 + joint3 == -90°` on every non-Home waypoint. Far down-mode
+picks hover inward at 500 mm and descend diagonally with a vertical tool.
+Derivations are in
+`../pick_place_demo/pick_place_calculations.md`.
 
 Draw the arm at `base yaw=30°, joint1/L1=45°, joint2/L2=-40°`:
 
@@ -491,18 +512,19 @@ delta = arg(L2 + L3·e^(i·joint3))     (≈ −27.00° at joint3 −60°)
 **Gripper fingers & grip point:** `GRIPPER_FINGERS = 3` rigid **curled talons**
 sit on the **gripper mount**, azimuthally spaced 120° around the tool axis. Each
 is one solid piece — a circular arc of fixed curvature, `FINGER_LENGTH`/`Lf` (150 mm)
-of arc length, curling inward by `FINGER_CURL_DEG` (60°). The opening only
-**swings** the whole rigid finger about its base; it never bends it:
+of arc length, curling inward by `FINGER_CURL_DEG` (60°). Normalized `closure`
+(0 = open, 1 = closed) only **swings** the whole rigid finger about its base; it
+never bends it:
 
 ```
-spread   = GRIPPER_OPENING · FINGER_OPENING_DEG       (default 1 → 30° swing)
+spread   = FINGER_OPENING_DEG · (1 − closure)         (default 0 → 30° swing)
 R_arc    = FINGER_LENGTH / radians(FINGER_CURL_DEG)   = 143.24 mm
 R_base   = R_arc · (1 − cos(FINGER_CURL_DEG))         = 71.62 mm  (base ring)
 l_g      = R_arc · sin(FINGER_CURL_DEG)    # grip depth  = 124.05 mm  (constant)
 ```
 
 The three bases sit on a ring of radius `R_base` rather than one point, so at
-`opening = 0` every tip meets the axis at depth `l_g` and the three tips and the
+`closure = 1` every tip meets the axis at depth `l_g` and the three tips and the
 grip point coincide. `R_base` and the tip radius are the values that make a
 curled finger close *onto* the axis instead of through it.
 
@@ -831,14 +853,16 @@ its own window; the tkinter GUI embeds the same picture via the shared
 `draw_robot(ax, angles, ...)` primitive (both draw with identical
 formulas/artists). The drawing includes:
 
-- a visual-only, filled circular base platform of 50 mm radius in the XY
-  plane at the origin; it is a drawing aid and does not alter the kinematic model,
+- an opaque, filled circular base platform of 50 mm radius in the XY plane at
+  the origin; it is a drawing aid and does not alter the kinematic model,
 - base, joint-1, joint-2, and wrist markers,
-- the robot links (drawn from the FK joint positions, identical formulas),
-- **the `GRIPPER_FINGERS` finger segments** from the wrist (cyan) up to each
-  fingertip,
+- the robot links as capped, shaded tubes (built from the FK joint positions),
+- **the `GRIPPER_FINGERS` finger segments** as capped cyan tubes up to each
+  fingertip, plus solid palm connectors,
 - global X (red) / Y (green) / Z (blue) axes,
 - an optional thin dotted red connector from the wrist to the IK target when one is supplied.
+
+Hardware geometry is opaque; only the grid and optional zone overlay stay translucent.
 
 Two entry points in the CLI:
 
@@ -949,10 +973,11 @@ Base ──(L0=100 mm fixed)── joint1 ──(L1=400 mm)── joint2 ──(
   **wrist mount** (end of L2) to the **gripper mount** (end of L3).
 - **Fingers**: `GRIPPER_FINGERS = 3` rigid **curled talons**, each `FINGER_LENGTH = 150 mm`
   of arc length curling inward by `FINGER_CURL_DEG = 60°`, mounted on a ring of radius
-  `R_base = 71.62 mm` around the tool axis and spaced 120° apart. The opening
-  `spread = GRIPPER_OPENING × 30°` only **swings** the whole rigid finger about its base:
-  `0` (closed) → the tips meet ON the axis, `1` (open) → they fan out to 30°. There is
-  no joint along a finger and the curvature never changes.
+  `R_base = 71.62 mm` around the tool axis and spaced 120° apart. The normalized
+  closure only **swings** the whole rigid finger about its base:
+  `spread = 30° × (1 − closure)`, so `0` (open) → tips fan out to 30° and `1`
+  (closed) → tips meet ON the axis. There is no joint along a finger and the
+  curvature never changes.
 - **Palm**: a visual flange (spokes + base-ring outline) bridges the wrist tip
   (`gripper_mount`, on the axis) to each finger base on that `R_base` ring, so the claw
   reads as attached to the arm. It is drawn only — it adds no joint and no kinematics.
@@ -1142,6 +1167,10 @@ where noted, an optional `opening`):
 | `animation_limits` | `(poses, opening=None, target=None)` | one equal-aspect box; `opening` may be a scalar or one value per pose |
 | `plot_animation` | `(from_angles, to_angles, target=None, opening=None, frames=60, interval=30, from_opening=None)` | animates in its own window; ramps the grip when `from_opening` is given |
 | `cli` / `main` | — | the text menu |
+
+Every `RobotView` uses orthographic projection and a box aspect derived from
+the current axis spans. One millimetre therefore has the same on-screen length
+on X, Y and Z in every GUI, even when a fixed view uses different ranges.
 
 **`RobotArm` facade** — a convenience class bound to one config; its kinematic
 methods expose the same joint3 and roll parameters as the module-level functions:

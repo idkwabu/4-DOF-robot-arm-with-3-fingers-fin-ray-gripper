@@ -9,10 +9,10 @@ The heavy lifting lives in tested modules:
     view_limits.py               origin-centred zoom/grid view boxes
     gui_widgets.py               small Tk entry/output widgets
 
-This file composes those modules into one Tkinter window: a Command tab, three
-ways to request a pose, a Keyboard mode, and a single shared 3D canvas.  It
-keeps thin adapters for the original single-file API so existing launchers and
-tests keep working.
+This file composes those modules into one Tkinter window: a Command tab, pose
+and XYZ inputs, Keyboard jogging, a ball Pick & place mode, and a single shared
+3D canvas.  It keeps thin adapters for the original single-file API so existing
+launchers and tests keep working.
 
 Everything shares ONE angle contract, the one the trained model was fitted
 against and that ``robot_state.json`` already stores:
@@ -73,6 +73,7 @@ for _directory in (BASE_DIR, MIND_DIR, MOVEMENTS_DIR, KEYBOARD_DIR):
 import mind as brain  # noqa: E402
 import robot_arm as ra  # noqa: E402
 import keyboard_control as kc  # noqa: E402
+from pick_place_demo import pick_place_gui as pick_gui  # noqa: E402
 from gui_widgets import (  # noqa: E402
     JOINT_ENTRY_WIDTH,
     JOINT_LABEL_WIDTH,
@@ -506,7 +507,7 @@ def _pause_keyboard(app) -> None:
 
 
 class DumEApp:
-    """The five geometry tabs plus a Command tab wired to the brain."""
+    """One Tk window with command, pose, target, keyboard and pick-place modes."""
 
     # Widgets installed by the grid helpers; declared here so static analyzers
     # can see the attributes that ``setattr`` creates at runtime.
@@ -524,6 +525,21 @@ class DumEApp:
     v_mode: ttk.Combobox
     v_open_t: _SpinField
     v_roll_t: _SpinField
+    pose_frame: ttk.LabelFrame
+    pick_frame: ttk.LabelFrame
+    pick_buttons: ttk.Frame
+    pick_run_btn: ttk.Button
+    pick_stop_btn: ttk.Button
+    pick_clear_btn: ttk.Button
+    pick_map_frame: ttk.LabelFrame
+    pick_mirror_var: tk.BooleanVar
+    pick_j3_var: tk.StringVar
+    pick_j3_combo: ttk.Combobox
+    pick_controller: Any
+    zoom_in_btn: ttk.Button
+    zoom_out_btn: ttk.Button
+    zoom_fit_btn: ttk.Button
+    _active_mode: Optional[str]
 
     def __init__(self, root: tk.Tk, config: ra.RobotConfig = CONFIG) -> None:
         self.root = root
@@ -556,6 +572,7 @@ class DumEApp:
         )
         self.request_token = 0
         self._closed = False
+        self._active_mode: Optional[str] = None
         self._poll_job: Optional[str] = None
 
         self._build_app(root)
@@ -745,7 +762,8 @@ class DumEApp:
         for label, value in (("Command", "command"),
                              ("Joint angles", "angles"),
                              ("XYZ target", "target"),
-                             ("Keyboard", "keyboard")):
+                             ("Keyboard", "keyboard"),
+                             ("Pick & place", "pick_place")):
             ttk.Radiobutton(radios, text=label, variable=self.viz_mode,
                             value=value, command=self._toggle_mode).pack(
                                 side="left", padx=(0, 10))
@@ -755,13 +773,17 @@ class DumEApp:
         button_host.pack(side="right")
         zoom_host = ttk.Frame(header)
         zoom_host.pack(side="right", padx=(0, 8))
-        ttk.Button(zoom_host, text="Zoom in", command=lambda: self._zoom(ZOOM_IN_FACTOR),
-                   padding=(6, 2)).pack(side="left", padx=3)
-        ttk.Button(zoom_host, text="Zoom out",
-                   command=lambda: self._zoom(ZOOM_OUT_FACTOR),
-                   padding=(6, 2)).pack(side="left", padx=3)
-        ttk.Button(zoom_host, text="Fit view", command=self._fit_view,
-                   padding=(6, 2)).pack(side="left", padx=3)
+        self.zoom_in_btn = ttk.Button(
+            zoom_host, text="Zoom in", command=lambda: self._zoom(ZOOM_IN_FACTOR),
+            padding=(6, 2))
+        self.zoom_in_btn.pack(side="left", padx=3)
+        self.zoom_out_btn = ttk.Button(
+            zoom_host, text="Zoom out",
+            command=lambda: self._zoom(ZOOM_OUT_FACTOR), padding=(6, 2))
+        self.zoom_out_btn.pack(side="left", padx=3)
+        self.zoom_fit_btn = ttk.Button(
+            zoom_host, text="Fit view", command=self._fit_view, padding=(6, 2))
+        self.zoom_fit_btn.pack(side="left", padx=3)
         ttk.Separator(zoom_host, orient="vertical").pack(
             side="left", fill="y", padx=(6, 0))
 
@@ -799,6 +821,50 @@ class DumEApp:
         ttk.Label(self.keyboard_frame, text=kc.KEY_HELP, justify="left",
                   font=("Consolas", 9)).pack(anchor="nw", pady=(4, 0))
 
+        self.pick_frame = ttk.LabelFrame(tab, text="Ball pick & place",
+                                         padding=(6, PANEL_TOP_PAD))
+        self.pick_mirror_var = tk.BooleanVar(value=False)
+        ttk.Label(
+            self.pick_frame,
+            text=(
+                "Click in the blue map to place the ball at that exact XY "
+                "point and preview it.\n"
+                "Run sequence keeps the spawn point but rolls a fresh drop "
+                "point and 20-40 mm radius.\n"
+                "J3 mode selects auto (95-1060 mm) or strict down "
+                "(95-620 mm); far down picks hover inward but keep a "
+                "vertical tool. World-fixed wrist roll is animated."
+            ),
+            justify="left", font=UI_FONT, wraplength=760,
+        ).pack(anchor="w")
+        self.pick_j3_var = tk.StringVar(value="auto")
+        mode_row = ttk.Frame(self.pick_frame)
+        ttk.Label(mode_row, text="J3 mode:", font=UI_FONT).pack(side="left")
+        mode_combo = ttk.Combobox(
+            mode_row, values=pick_gui.JOINT3_MODES, state="readonly",
+            textvariable=self.pick_j3_var, width=8, font=UI_FONT,
+        )
+        mode_combo.pack(side="left", padx=(4, 0))
+        self.pick_j3_combo = mode_combo
+        mode_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _event: self.pick_controller.set_joint3_mode(
+                self.pick_j3_var.get()
+            ),
+        )
+        mode_row.pack(anchor="w", pady=(4, 0))
+        ttk.Checkbutton(
+            self.pick_frame,
+            text="Mirror to servo (moves hardware)",
+            variable=self.pick_mirror_var,
+        ).pack(anchor="w", pady=(4, 0))
+        ttk.Label(
+            self.pick_frame,
+            text=("Off: only mind/robot_state.json is written.  "
+                  "On: root robot_state.json is written too."),
+            foreground="#8a2b2b", font=UI_FONT, wraplength=760,
+        ).pack(anchor="w")
+
         # -- button rows, one per mode
         self.cmd_buttons = ttk.Frame(button_host)
         ttk.Button(self.cmd_buttons, text="Send  (Ctrl+Enter)",
@@ -833,6 +899,20 @@ class DumEApp:
                    command=self._keyboard_print, padding=(6, 2)).pack(
                        side="left", padx=3)
 
+        self.pick_buttons = ttk.Frame(button_host)
+        self.pick_run_btn = ttk.Button(
+            self.pick_buttons, text="Run sequence", state="disabled",
+            command=lambda: self.pick_controller.run(), padding=(6, 2))
+        self.pick_run_btn.pack(side="left", padx=3)
+        self.pick_stop_btn = ttk.Button(
+            self.pick_buttons, text="Stop", state="disabled",
+            command=lambda: self.pick_controller.stop(), padding=(6, 2))
+        self.pick_stop_btn.pack(side="left", padx=3)
+        self.pick_clear_btn = ttk.Button(
+            self.pick_buttons, text="Clear selection", state="disabled",
+            command=lambda: self.pick_controller.reset(), padding=(6, 2))
+        self.pick_clear_btn.pack(side="left", padx=3)
+
         self.cmd_status = tk.StringVar(value="Ready")
         ttk.Label(tab, textvariable=self.cmd_status, anchor="w",
                   font=UI_FONT).pack(fill="x", pady=(2, 0))
@@ -863,7 +943,54 @@ class DumEApp:
         _new_toolbar(self.viz_canvas, canvas_frame)
         self.viz_view = RobotView(self.viz_ax, self.cfg)
 
+        # The pick-place map lives in the side pane, so the mode keeps the one
+        # shared 3D canvas instead of opening a second window.
+        self.pick_map_frame = ttk.LabelFrame(side, text="Spawn map", padding=4)
+        self.pick_map_fig, self.pick_map_ax = pick_gui.make_map_figure()
+        self.pick_map_canvas = pick_gui.new_map_canvas(
+            self.pick_map_fig, master=self.pick_map_frame
+        )
+        pick_gui.draw_reachability_map(self.pick_map_ax, None)
+        self.pick_map_fig.tight_layout(pad=0.4)
+        # The Matplotlib canvas does not appear in the side pane until its Tk
+        # widget is managed; the frame alone is just an empty label frame.
+        self.pick_map_canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.pick_map_canvas.draw_idle()
+        self.pick_map_canvas.mpl_connect(
+            "button_press_event", self._on_pick_map_click
+        )
+
+        def draw_pick_pose(angles, opening) -> None:
+            self._draw(
+                angles, opening, None, pick_gui.VIEW_3D_LIMITS,
+                grid_span=span(pick_gui.VIEW_3D_LIMITS),
+            )
+
+        def refresh_pick_state(state: dict) -> None:
+            self.state = state
+            self._refresh_pose_labels()
+
+        self.pick_controller = pick_gui.PickPlaceController(
+            root=self.root,
+            config=self.cfg,
+            view=self.viz_view,
+            canvas=self.viz_canvas,
+            map_ax=self.pick_map_ax,
+            map_canvas=self.pick_map_canvas,
+            run_btn=self.pick_run_btn,
+            stop_btn=self.pick_stop_btn,
+            clear_btn=self.pick_clear_btn,
+            status=self.cmd_status,
+            mirror_var=self.pick_mirror_var,
+            draw_pose=draw_pick_pose,
+            on_state_write=refresh_pick_state,
+            home_angles=getattr(self, "_angles", None) or pick_gui.HOME_ANGLES,
+            joint3_mode=self.pick_j3_var.get(),
+            on_reach_change=self._redraw_pick_reach,
+        )
+
         pose_frame = ttk.LabelFrame(side, text="Remembered pose", padding=6)
+        self.pose_frame = pose_frame
         pose_frame.pack(fill="x")
         pose_grid = ttk.Frame(pose_frame)
         pose_grid.pack(fill="x")
@@ -894,20 +1021,37 @@ class DumEApp:
 
     def _toggle_mode(self) -> None:
         """Show only the input frame and buttons that belong to this mode."""
+        previous = getattr(self, "_active_mode", None)
         mode = self.viz_mode.get()
+        if previous == "pick_place" and mode != "pick_place":
+            self._exit_pick_mode()
         if mode != "keyboard":
             _pause_keyboard(self)
-        for frame in (getattr(self, "cmd_frame", None),
-                      getattr(self, "viz_ang", None),
-                      getattr(self, "viz_tgt", None),
-                      getattr(self, "keyboard_frame", None)):
+
+        frames = (getattr(self, "cmd_frame", None),
+                  getattr(self, "viz_ang", None),
+                  getattr(self, "viz_tgt", None),
+                  getattr(self, "keyboard_frame", None),
+                  getattr(self, "pick_frame", None))
+        for frame in frames:
             if frame is not None:
                 frame.pack_forget()
-        for buttons in (getattr(self, "cmd_buttons", None),
-                        getattr(self, "viz_buttons", None),
-                        getattr(self, "keyboard_buttons", None)):
+        button_rows = (getattr(self, "cmd_buttons", None),
+                       getattr(self, "viz_buttons", None),
+                       getattr(self, "keyboard_buttons", None),
+                       getattr(self, "pick_buttons", None))
+        for buttons in button_rows:
             if buttons is not None:
                 buttons.pack_forget()
+        map_frame = getattr(self, "pick_map_frame", None)
+        if map_frame is not None:
+            map_frame.pack_forget()
+        for zoom_btn in (getattr(self, "zoom_in_btn", None),
+                         getattr(self, "zoom_out_btn", None),
+                         getattr(self, "zoom_fit_btn", None)):
+            if zoom_btn is not None:
+                zoom_btn.configure(state="normal")
+
         if mode == "command":
             self.cmd_frame.pack(fill="x", pady=(UI_PAD_Y, 0),
                                 before=self.viz_panes)
@@ -920,7 +1064,7 @@ class DumEApp:
             self.viz_tgt.pack(fill="x", pady=(UI_PAD_Y, 0),
                               before=self.viz_panes)
             self.viz_buttons.pack(side="left")
-        else:
+        elif mode == "keyboard":
             frame = getattr(self, "keyboard_frame", None)
             buttons = getattr(self, "keyboard_buttons", None)
             if frame is not None:
@@ -930,12 +1074,96 @@ class DumEApp:
                 buttons.pack(side="left")
             if hasattr(self, "_prepare_keyboard"):
                 self._prepare_keyboard()
+        elif mode == "pick_place":
+            self.pick_frame.pack(fill="x", pady=(UI_PAD_Y, 0),
+                                 before=self.viz_panes)
+            self.pick_buttons.pack(side="left")
+            if map_frame is not None:
+                pose_frame = getattr(self, "pose_frame", None)
+                if pose_frame is None:
+                    map_frame.pack(fill="x")
+                else:
+                    map_frame.pack(fill="x", before=pose_frame)
+            for zoom_btn in (getattr(self, "zoom_in_btn", None),
+                             getattr(self, "zoom_out_btn", None),
+                             getattr(self, "zoom_fit_btn", None)):
+                if zoom_btn is not None:
+                    zoom_btn.configure(state="disabled")
+            self._enter_pick_mode()
+        self._active_mode = mode
+
+    def _redraw_pick_reach(self, mode: str, radius: float) -> None:
+        """Rebuild the 3D reach ring when the J3 approach mode changes."""
+        view = getattr(self, "viz_view", None)
+        if view is None:
+            return
+        view.clear()
+        ax = getattr(self, "viz_ax", None)
+        if ax is not None:
+            pick_gui.draw_3d_reach_boundary(ax, outer_radius=radius)
+            pick_gui.draw_3d_simulation_frame(ax)
+        controller = getattr(self, "pick_controller", None)
+        home = (
+            getattr(controller, "home_angles", pick_gui.HOME_ANGLES)
+            if controller is not None else pick_gui.HOME_ANGLES
+        )
+        self._draw(
+            home, pick_gui.HOME_OPENING, None, pick_gui.VIEW_3D_LIMITS,
+            grid_span=span(pick_gui.VIEW_3D_LIMITS),
+        )
+        canvas = getattr(self, "viz_canvas", None)
+        if canvas is not None:
+            canvas.draw_idle()
+
+    def _enter_pick_mode(self) -> None:
+        """Draw the fixed-scale pick-place decorations on the shared canvas."""
+        controller = getattr(self, "pick_controller", None)
+        radius = pick_gui.reach_radius_for(
+            getattr(controller, "joint3_mode", "auto")
+        )
+        view = getattr(self, "viz_view", None)
+        if view is not None:
+            self._cancel_anim_job()
+            view.draw_pick_place(
+                zones=pick_gui.ZONES, ball=None, ball_radius=ra.BALL_RADIUS_MM
+            )
+            view.clear()
+            ax = getattr(self, "viz_ax", None)
+            if ax is not None:
+                pick_gui.draw_3d_reach_boundary(ax, outer_radius=radius)
+                pick_gui.draw_3d_simulation_frame(ax)
+            canvas = getattr(self, "viz_canvas", None)
+            if canvas is not None:
+                canvas.draw_idle()
+        if controller is not None:
+            controller.reset()
+        map_canvas = getattr(self, "pick_map_canvas", None)
+        if map_canvas is not None:
+            map_canvas.draw_idle()
+
+    def _exit_pick_mode(self) -> None:
+        """Stop the sequence and remove its tray/ball from the shared view."""
+        controller = getattr(self, "pick_controller", None)
+        if controller is not None:
+            controller.stop("Pick & place paused.")
+        view = getattr(self, "viz_view", None)
+        if view is not None:
+            view.draw_pick_place(zones=(), ball=None)
+        angles = getattr(self, "_angles", None)
+        if angles is not None:
+            self._draw(angles, getattr(self, "_opening", None), None)
 
     def _log(self, message: str) -> None:
         self.cmd_log.configure(state="normal")
         self.cmd_log.insert("end", f"{time.strftime('%H:%M:%S')}  {message}\n")
         self.cmd_log.see("end")
         self.cmd_log.configure(state="disabled")
+
+    def _on_pick_map_click(self, event) -> None:
+        """Forward map clicks to the shared pick-place controller."""
+        controller = getattr(self, "pick_controller", None)
+        if controller is not None:
+            controller.on_map_click(event)
 
     # -- keyboard jogging ----------------------------------------------
     @staticmethod
@@ -1405,11 +1633,13 @@ class DumEApp:
         self.viz_canvas.draw_idle()
 
     def _draw(self, angles: JointAngles, opening: Optional[float] = None, target=None,
-              fixed_limits=None) -> None:
+              fixed_limits=None, grid_span: Optional[float] = None) -> None:
         if fixed_limits is None:
             fixed_limits = self._ensure_view_limits(angles, target, opening)
+        if grid_span is None:
+            grid_span = self._grid_span()
         self.viz_view.draw(
-            angles, opening, target, fixed_limits, self._grid_span()
+            angles, opening, target, fixed_limits, grid_span
         )
         self.viz_canvas.draw_idle()
         self._angles = angles
@@ -1554,8 +1784,11 @@ class DumEApp:
         """Shut down cleanly: drop in-flight work and stop every timer."""
         self.request_token += 1  # ignore any model answer still in flight
         self._closed = True
+        pick_controller = getattr(self, "pick_controller", None)
+        pick_job = (getattr(pick_controller, "after_job", None)
+                    if pick_controller is not None else None)
         for job in (self._poll_job, self._anim_job,
-                    getattr(self, "keyboard_job", None)):
+                    getattr(self, "keyboard_job", None), pick_job):
             if job is not None:
                 try:
                     self.root.after_cancel(job)
@@ -1563,6 +1796,9 @@ class DumEApp:
                     pass
         self._poll_job = self._anim_job = None
         self.keyboard_job = None
+        if pick_controller is not None:
+            pick_controller.after_job = None
+            pick_controller.running = False
         self.keyboard_running = False
         self.keyboard_held.clear()
         if hasattr(self.keyboard, "clear_edges"):
