@@ -96,7 +96,7 @@ revolute / servo joint blocks
 ### Which JSON field drives which block
 
 `readDumePose()` validates the six fields against
-`[-180 180; -90 90; -150 150; -120 120; -180 180; 0 100]` and then applies:
+`[-180 180; 0 180; -150 150; -120 120; -180 180; 0 1]` and then applies:
 
 ```matlab
 armPoseDeg = values(1:5) .* [-1 1 1 1 1] + [0 -90 0 0 0];
@@ -129,8 +129,8 @@ on the corresponding block in `dum_e_simscape_live.slx`:
 | `PositionTargetValue` | the initial pose value from the JSON (radians) |
 | `PositionTargetValueUnits` | `rad` |
 
-`shoulder_pitch_joint` additionally gets `LowerLimitBound = -pi` and
-`UpperLimitBound = 0`. The clean generated source model leaves these joints in
+`shoulder_pitch_joint` additionally gets `LowerLimitBound = -pi/2` and
+`UpperLimitBound = pi/2`. The clean generated source model leaves these joints in
 `ComputedMotion` / `NoTorque` mode; only the live copy is actuated this way.
 
 ### The blocks that generate the signals

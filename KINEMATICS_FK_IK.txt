@@ -222,7 +222,7 @@ the remaining L1/L2 two-link problem.
 The configured angle ranges are:
 
   theta_base: -180 to 180 degrees
-  joint1:      -90 to 90 degrees
+  joint1:        0 to 180 degrees
   joint2:     -150 to 150 degrees
   joint3:     -120 to 120 degrees
   gripper_roll: -180 to 180 degrees

@@ -924,7 +924,7 @@ The previously reported `RobotArm` facade argument-forwarding defect is fixed; s
 
 `Dum-E.py`, `mind/mind.py`, `movements/robot_arm.py` and the keyboard bridge all import the
 physical joint ranges from `robot_contract.py`: base is `−180–180°`, shoulder/joint1 is
-`−90–90°`, elbow/joint2 is `−150–150°`, and wrist/joint3 is `−120–120°`. `Dum-E.py` now calls
+`0–180°`, elbow/joint2 is `−150–150°`, and wrist/joint3 is `−120–120°`. `Dum-E.py` now calls
 the shared kinematics directly instead of carrying a second mathematical implementation, so
 the GUI and CLI cannot drift in behavior either.
 
