@@ -142,7 +142,7 @@ class ZoomWithinBoundsTests(unittest.TestCase):
     def test_within_bounds_returns_an_origin_anchored_box(self):
         result = zoom_within_bounds(self.LIMITS, self.LIMITS, 0.5)
 
-        self.assertIsNotNone(result)
+        assert result is not None
         self.assertTrue(contains_origin(result))
         self.assertAlmostEqual(span(result), span(self.LIMITS) * 0.5)
 

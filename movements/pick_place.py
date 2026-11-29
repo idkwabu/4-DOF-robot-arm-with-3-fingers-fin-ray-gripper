@@ -412,6 +412,7 @@ def build_sequence(
                 f"Unknown roll mode {roll!r}; expected 'world' or a number."
             )
         world_roll = True
+        roll_command = float(home_angles.joint4)
     else:
         world_roll = False
         roll_command = float(roll)

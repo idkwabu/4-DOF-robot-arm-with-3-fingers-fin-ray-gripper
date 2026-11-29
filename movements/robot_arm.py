@@ -791,10 +791,10 @@ def world_aligned_roll(
     closest to ``current_roll`` is chosen so interpolation takes the shortest
     path and does not spin the wrist unnecessarily.
     """
-    world_reference = (
+    world_reference: Tuple[float, float, float] = (
         _finger_zero_direction(home_angles, config)
         if home_angles is not None
-        else tuple(float(value) for value in reference)
+        else (float(reference[0]), float(reference[1]), float(reference[2]))
     )
     target = _absolute_world_roll(angles, world_reference, config)
     count = max(1, int(config.gripper_fingers))

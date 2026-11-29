@@ -117,7 +117,7 @@ def box_aspect_for_limits(
     spans = tuple(high - low for low, high in pairs)
     if any(value <= 0.0 for value in spans):
         raise ValueError("view box axes must have a positive span")
-    return spans
+    return (spans[0], spans[1], spans[2])
 
 
 def zoom_within_bounds(

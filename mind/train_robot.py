@@ -14,7 +14,8 @@ import torch
 from datasets import load_dataset
 from peft import LoraConfig
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
-from trl import SFTConfig, SFTTrainer
+from trl.trainer.sft_config import SFTConfig
+from trl.trainer.sft_trainer import SFTTrainer
 
 sys.path.insert(0, str(Path(__file__).parent))
 import mind
@@ -126,6 +127,7 @@ class IntentAccuracyTrainer(SFTTrainer):
         self.intent_tokenizer = intent_tokenizer
 
     def evaluate(self, eval_dataset=None, ignore_keys=None, metric_key_prefix="eval"):
+        assert self.model is not None
         was_training = self.model.training
         try:
             metrics = super().evaluate(

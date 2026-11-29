@@ -1,3 +1,12 @@
+# pyright: reportAttributeAccessIssue=false
+# pyright: reportArgumentType=false
+# pyright: reportCallIssue=false
+# pyright: reportGeneralTypeIssues=false
+# pyright: reportIndexIssue=false
+# pyright: reportOptionalCall=false
+# pyright: reportOptionalIterable=false
+# pyright: reportOptionalMemberAccess=false
+# pyright: reportOptionalSubscript=false
 import importlib.util
 import math
 import json

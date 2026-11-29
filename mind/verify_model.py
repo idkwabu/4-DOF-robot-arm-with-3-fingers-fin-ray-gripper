@@ -14,6 +14,7 @@ import random
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import Any, cast
 
 sys.path.insert(0, str(Path(__file__).parent))
 import mind
@@ -68,6 +69,10 @@ def main() -> int:
     import torch
 
     model, tokenizer = mind._load_model()
+    if model is None or tokenizer is None:
+        raise RuntimeError("The local model could not be loaded")
+    model = cast(Any, model)
+    tokenizer = cast(Any, tokenizer)
     correct = 0
     for prompt, expected, _ in model_rows:
         text = tokenizer.apply_chat_template(

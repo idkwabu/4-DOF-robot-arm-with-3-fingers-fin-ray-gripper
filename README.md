@@ -990,7 +990,9 @@ hardware. **Stop** cancels the remaining waypoints.
 
 The pure sequence logic lives in `movements/pick_place.py`; the shared GUI controller
 lives in `pick_place_demo/pick_place_gui.py`. Their tests are in `movements/test_robot_arm.py`,
-`pick_place_demo/ball_pick_place_test.py`, and `mind/test_dume_runtime.py`
+`pick_place_demo/pick_place_sequence_test.py`,
+`pick_place_demo/pick_place_geometry_test.py`,
+`pick_place_demo/pick_place_controller_test.py`, and `mind/test_dume_runtime.py`
 (`python -m unittest discover -s pick_place_demo -p '*_test.py'` for the demo suite).
 
 ---
@@ -1004,6 +1006,7 @@ committed scripts — the rest were run ad hoc and are not in the repository.
 |---|---|---|
 | Resolver suite | `mind/test_resolver.py` | **736 checks, 0 failed** |
 | Unittest suites | root / `movements` / `pick_place_demo` / `mind` | **31 + 40 + 60 + 44 passed, 0 failed** |
+| Static analysis | `pyrightconfig.json` | **0 errors, 0 warnings** |
 | FK -> IK -> FK round-trip | `robot_arm.verify_fk_ik()` | **40 / 40** at 0.000000 mm |
 | Dataset prompt staleness | `mind/verify_model.py` | **0 stale rows** of 1716 |
 | End-to-end pipeline | `mind/verify_model.py` | **1679 / 1681** = 99.9% |
@@ -1013,6 +1016,10 @@ committed scripts — the rest were run ad hoc and are not in the repository.
 | Golden geometry suite | ad hoc | **22 / 22** |
 | Naming audit | ad hoc | **11 files, 0 problems** |
 | GUI smoke test | ad hoc | **0 failures** |
+
+GUI tests intentionally pass lightweight fakes where Tk or Matplotlib objects are
+expected, so those test files disable the matching Pyright diagnostics locally.
+Production modules remain fully checked.
 
 The parser coverage number is the one that explains the rest. The deterministic parser
 answers 91.0% of the holdout on its own, so the model only ever sees the remaining ~9% —
