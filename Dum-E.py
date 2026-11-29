@@ -96,6 +96,7 @@ from gui_widgets import (  # noqa: E402
     grid_compact_field,
     grid_joint_field,
     joint_values_grid,
+    target_values_grid,
     new_canvas as _new_canvas,
     new_figure as _new_figure,
     new_toolbar as _new_toolbar,
@@ -128,6 +129,7 @@ from gui_animation import (  # noqa: E402
     step as _anim_step_state,
     stop as _anim_stop_state,
 )
+from gui_pose import resolve_xyz_pose  # noqa: E402
 from gui_view import (  # noqa: E402
     ensure_view_limits as _ensure_view_limits_state,
     fit_view as _fit_view_state,
@@ -379,25 +381,11 @@ class DumEApp:
 
     def _target_values(self, parent, prefix: str, j3_name: Optional[str] = None):
         """Build the XYZ inputs as a compact grid matching ``_joint_values``."""
-        grid = ttk.Frame(parent)
-        for column in range(3):
-            grid.columnconfigure(column, weight=1, uniform="target")
-        j3_name = j3_name or f"{prefix}_tgt_j3"
-        self._grid_compact_field(grid, f"{prefix}_x", "X (mm)", "300.0", 0, 0, self)
-        self._grid_compact_field(grid, f"{prefix}_y", "Y (mm)", "120.0", 0, 1, self)
-        self._grid_compact_field(grid, f"{prefix}_z", "Z (mm)", "150.0", 0, 2, self)
-        self._grid_compact_combo(grid, j3_name, "J3 mode", JOINT3_CHOICES,
-                                 "auto", 1, 0, self)
-        self._grid_compact_combo(grid, f"{prefix}_mode", "J2 pose", ("up", "down"),
-                                 "up", 1, 1, self)
-        self._grid_compact_field(grid, f"{prefix}_open_t", "Grip 0..1", "0.0",
-                                 1, 2, self, (0.0, 1.0))
-        self._grid_compact_field(grid, f"{prefix}_roll_t", "J4 roll", "",
-                                 2, 0, self, JOINT_LIMITS["gripper_roll"])
-        ttk.Label(grid, text="blank = current roll", font=UI_FONT,
-                  anchor="w").grid(row=2, column=1, columnspan=2, sticky="w",
-                                   padx=(0, UI_PAD_X), pady=UI_PAD_Y)
-        return grid
+        return target_values_grid(
+            self, parent, prefix, columns=3, joint_limits=JOINT_LIMITS,
+            j3_choices=JOINT3_CHOICES, j3_name=j3_name or f"{prefix}_tgt_j3",
+            top_pad_first_row=True,
+        )
 
     def _joint_values(self, parent, prefix: str, base="45.0", j1="30.0",
                       j2="-20.0", j3="-60.0", roll="0.0", opening="0.0",
@@ -1185,19 +1173,22 @@ class DumEApp:
         x = _req_float(self.v_x, "x")
         y = _req_float(self.v_y, "y")
         z = _req_float(self.v_z, "z")
-        raw_j3 = self.v_tgt_j3.get().strip()
-        j3 = raw_j3 if raw_j3 in ("auto", "down") else float(raw_j3)
-        opening = _opt_opening(self.v_open_t)
-        roll_text = self.v_roll_t.get().strip()
-        roll = (
-            float(roll_text) if roll_text
-            else (self._angles.joint4 if self._angles is not None else 0.0)
+        return resolve_xyz_pose(
+            x, y, z,
+            j3_text=self.v_tgt_j3.get().strip(),
+            opening=_opt_opening(self.v_open_t),
+            roll_text=self.v_roll_t.get().strip(),
+            current_roll=(
+                self._angles.joint4 if self._angles is not None else 0.0
+            ),
+            joint2_up=self.v_mode.get() != "down",
+            config=self.cfg,
+            inverse_kinematics=inverse_kinematics,
+            point_factory=CartesianPoint,
+            parse_joint3=lambda raw: (
+                raw if raw in ("auto", "down") else float(raw)
+            ),
         )
-        target = CartesianPoint(x, y, z)
-        angles = inverse_kinematics(x, y, z, joint2_up=self.v_mode.get() != "down",
-                                    config=self.cfg, opening=opening, joint3=j3,
-                                    gripper_roll=roll)
-        return angles, target, opening
 
     def _limits_for_pose(self, angles: JointAngles, target=None,
                          opening: Optional[float] = None):

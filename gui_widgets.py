@@ -279,6 +279,56 @@ def joint_values_grid(
     return grid
 
 
+def target_values_grid(
+    owner,
+    parent,
+    prefix: str,
+    *,
+    columns: int,
+    joint_limits: Mapping[str, tuple[float, float]],
+    j3_choices: list[str] | tuple[str, ...],
+    j3_name: Optional[str] = None,
+    top_pad_first_row: bool = False,
+) -> ttk.Frame:
+    """Build the aligned XYZ/J3/J2/grip/roll grid used by both desktop apps."""
+    if columns < 1:
+        raise ValueError("columns must be at least 1")
+    grid = ttk.Frame(parent)
+    for column in range(columns):
+        grid.columnconfigure(column, weight=1, uniform=f"target{columns}")
+
+    j3_name = j3_name or f"{prefix}_j3"
+    fields: tuple[tuple[str, str, str, str, Optional[tuple[float, float]]], ...] = (
+        (f"{prefix}_x", "X (mm)", "300.0", "field", None),
+        (f"{prefix}_y", "Y (mm)", "120.0", "field", None),
+        (f"{prefix}_z", "Z (mm)", "150.0", "field", None),
+        (j3_name, "J3 mode", "auto", "combo", None),
+        (f"{prefix}_mode", "J2 pose", "up", "combo", None),
+        (f"{prefix}_open_t", "Grip 0..1", "0.0", "field", (0.0, 1.0)),
+        (f"{prefix}_roll_t", "J4 roll", "", "field",
+         joint_limits["gripper_roll"]),
+    )
+    for index, (name, label, default, kind, limits) in enumerate(fields):
+        row, column = divmod(index, columns)
+        if kind == "combo":
+            values = j3_choices if name == j3_name else ("up", "down")
+            grid_compact_combo(
+                grid, name, label, values, default, row, column, owner
+            )
+        else:
+            grid_compact_field(
+                grid, name, label, default, row, column, owner, limits=limits,
+                top_pad_first_row=top_pad_first_row,
+            )
+    note_row = (len(fields) - 1) // columns
+    ttk.Label(grid, text="blank = current roll", font=UI_FONT,
+              anchor="w").grid(
+        row=note_row, column=1, columnspan=max(1, columns - 1), sticky="w",
+        padx=(0, UI_PAD_X), pady=UI_PAD_Y,
+    )
+    return grid
+
+
 _TK_MATPLOTLIB: Optional[tuple] = None
 
 

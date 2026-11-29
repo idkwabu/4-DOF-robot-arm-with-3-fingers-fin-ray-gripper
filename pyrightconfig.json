@@ -13,6 +13,7 @@
     "state_utils.py",
     "state_io.py",
     "gui_animation.py",
+    "gui_pose.py",
     "gui_view.py",
     "gui_widgets.py",
     "view_limits.py",

@@ -227,7 +227,8 @@ Dum-E.py     mind/mind.py          <- language layer
 | `view_limits.py` | Shared origin-anchored zoom, fixed 300 mm world-grid and wall-clock pacing constants for every Tkinter arm simulator. |
 | `gui_view.py` | Shared view-box transitions: base/zoomed limits, mouse-wheel zoom, fit and animation-limit sync. |
 | `gui_animation.py` | Shared wall-clock animation scheduler: absolute ticks, frame skipping after slow redraws and stop/finish state. |
-| `gui_widgets.py` | Shared Tk widgets, aligned grid builders, joint-value panels and lazy Tk/Matplotlib canvas setup used by the desktop apps. |
+| `gui_widgets.py` | Shared Tk widgets, aligned input/target grids, joint-value panels and lazy Tk/Matplotlib canvas setup used by the desktop apps. |
+| `gui_pose.py` | Shared XYZ-panel solver that turns typed coordinates, J3 mode, roll and grip into IK inputs for both desktop apps. |
 | `movements/robot_arm_gui.py` | Tkinter + Matplotlib control panel for the above. |
 | `movements/robot_arm_2finger_gui.py` | Alternate kinematics GUI with two symmetric fingers; reuses the same arm model and dimensions. |
 | `keyboard_control/keyboard_control.py` | Shared held-key jog controller and state-file writer. |
@@ -242,9 +243,10 @@ animation interpolation and 3-D renderer; `movements/pick_place.py` owns the pur
 `pick_place_demo/pick_place_gui.py` owns the shared pick-place controller; `keyboard_control/` owns continuous
 jogging and its shared Tk glue; `view_limits.py` owns the origin-anchored zoom and shared pacing constants;
 `gui_view.py` owns the view-box transitions; `gui_animation.py` owns the wall-clock frame
-scheduler; `gui_widgets.py` owns the Tk widgets, aligned input grids and Matplotlib canvas
-setup; `state_utils.py` owns both directions of the six-key state mapping; `state_io.py` owns
-atomic JSON persistence; and `dume_compat.py` owns the legacy adapters.
+scheduler; `gui_widgets.py` owns the Tk widgets, aligned input/target grids and Matplotlib
+canvas setup; `gui_pose.py` owns the shared XYZ-panel IK call; `state_utils.py` owns both
+directions of the six-key state mapping; `state_io.py` owns atomic JSON persistence; and
+`dume_compat.py` owns the legacy adapters.
 
 Thin adapters live in `dume_compat.py` and are re-exported by `Dum-E.py` only where the old
 single-file API differs from the shared modules (for example the legacy `finger_count` config

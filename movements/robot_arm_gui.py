@@ -38,6 +38,7 @@ from gui_animation import (  # noqa: E402
     step as _anim_step_state,
     stop as _anim_stop_state,
 )
+from gui_pose import resolve_xyz_pose  # noqa: E402
 from gui_view import (  # noqa: E402
     ensure_view_limits as _ensure_view_limits_state,
     fit_view as _fit_view_state,
@@ -62,6 +63,7 @@ from gui_widgets import (
     grid_field,
     grid_joint_field,
     joint_values_grid,
+    target_values_grid,
 )
 from state_io import write_json_atomic
 from state_utils import pose_from_angles  # noqa: E402
@@ -238,25 +240,11 @@ class RobotArmApp:
     def _target_values(self, parent, prefix: str, j3_name: Optional[str] = None,
                        columns: int = 2):
         """Build the XYZ inputs as a compact grid matching ``_joint_values``."""
-        grid = ttk.Frame(parent)
-        for column in range(columns):
-            grid.columnconfigure(column, weight=1, uniform=f"target{columns}")
-        j3_name = j3_name or f"{prefix}_j3"
-        self._grid_compact_field(grid, f"{prefix}_x", "X (mm)", "300.0", 0, 0, self)
-        self._grid_compact_field(grid, f"{prefix}_y", "Y (mm)", "120.0", 0, 1, self)
-        self._grid_compact_field(grid, f"{prefix}_z", "Z (mm)", "150.0", 1, 0, self)
-        self._grid_compact_combo(grid, j3_name, "J3 mode", JOINT3_CHOICES,
-                                 "auto", 1, 1, self)
-        self._grid_compact_combo(grid, f"{prefix}_mode", "J2 pose", ("up", "down"),
-                                 "up", 2, 0, self)
-        self._grid_compact_field(grid, f"{prefix}_open_t", "Grip 0..1", "0.0",
-                                 2, 1, self, (0.0, 1.0))
-        self._grid_compact_field(grid, f"{prefix}_roll_t", "J4 roll", "",
-                                 3, 0, self, self.cfg.joint_limits["gripper_roll"])
-        ttk.Label(grid, text="blank = current roll", font=UI_FONT,
-                  anchor="w").grid(row=3, column=1, sticky="w",
-                                   padx=(0, UI_PAD_X), pady=UI_PAD_Y)
-        return grid
+        return target_values_grid(
+            self, parent, prefix, columns=columns,
+            joint_limits=self.cfg.joint_limits, j3_choices=JOINT3_CHOICES,
+            j3_name=j3_name or f"{prefix}_j3",
+        )
 
     @staticmethod
     def _two_columns(parent) -> None:
@@ -652,21 +640,20 @@ class RobotArmApp:
         x = _req_float(self.v_x, "x")
         y = _req_float(self.v_y, "y")
         z = _req_float(self.v_z, "z")
-        j3_str = self.v_j3.get().strip()
-        j3 = ra._parse_joint3_mode(j3_str)
-        opening = _opt_opening(self.v_open_t)
-        roll_text = self.v_roll_t.get().strip()
-        roll = (
-            float(roll_text) if roll_text
-            else (self._current_angles.joint4 if self._current_angles else 0.0)
+        return resolve_xyz_pose(
+            x, y, z,
+            j3_text=self.v_j3.get().strip(),
+            opening=_opt_opening(self.v_open_t),
+            roll_text=self.v_roll_t.get().strip(),
+            current_roll=(
+                self._current_angles.joint4 if self._current_angles else 0.0
+            ),
+            joint2_up=self.v_mode.get() != "down",
+            config=self.cfg,
+            inverse_kinematics=ra.inverse_kinematics,
+            point_factory=ra.CartesianPoint,
+            parse_joint3=ra._parse_joint3_mode,
         )
-        joint2_up = self.v_mode.get() != "down"
-        target = ra.CartesianPoint(x, y, z)
-        angles = ra.inverse_kinematics(
-            x, y, z, joint2_up=joint2_up, config=self.cfg, opening=opening,
-            joint3=j3, gripper_roll=roll,
-        )
-        return angles, target, opening
 
     def _do_viz_plot(self) -> None:
         try:
