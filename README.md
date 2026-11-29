@@ -204,8 +204,10 @@ Dum-E.py     mind/mind.py          <- language layer
 
 | File | Responsibility |
 |---|---|
-| `Dum-E.py` | Main GUI. Imports the parser, state files, kinematics, renderer, keyboard controller, pick-place controller and Tk widgets from the shared modules. |
+| `Dum-E.py` | Main GUI. Imports the parser, state files, kinematics, renderer, keyboard controller, pick-place controller and Tk widgets from the shared modules, re-exporting the legacy adapter API for launchers and tests. |
 | `Dum-E-2finger.py` | Launches the main GUI with the same parser and kinematics, configured for two symmetrical fingers via `RobotConfig(gripper_fingers=2)`. |
+| `dume_compat.py` | Shared legacy Dum-E config, kinematics and renderer adapters over `movements/robot_arm.py`; re-exported by `Dum-E.py` so older scripts keep working. |
+| `state_utils.py` | Shared conversion from persisted six-value robot state to `JointAngles`, used by the main GUI and keyboard simulator. |
 | `robot_contract.py` | Shared joint-limit contract imported by the GUI, CLI brain, and kinematics module. |
 | `mind/mind.py` | The language layer alone, as a CLI. Owns the parser, resolver, state files and local model loader reused by the GUI. |
 | `mind/system_prompt.txt` | The contract handed to the model. Defines actions and directions. |
@@ -232,13 +234,15 @@ Dum-E.py     mind/mind.py          <- language layer
 parser, resolver, state files and model loader; `movements/robot_arm.py` owns the kinematics,
 animation interpolation and 3-D renderer; `movements/pick_place.py` owns the pure sequence;
 `pick_place_demo/pick_place_gui.py` owns the shared pick-place controller; `keyboard_control/` owns continuous
-jogging; `view_limits.py` owns the origin-anchored zoom; and `gui_widgets.py` owns the small
-Tk widgets.
+jogging; `view_limits.py` owns the origin-anchored zoom; `gui_widgets.py` owns the small
+Tk widgets; `state_utils.py` owns the state-to-angles conversion; and `dume_compat.py` owns the
+legacy adapters.
 
-Thin adapters remain in `Dum-E.py` only where the old single-file API differs from the shared
-modules (for example the legacy `finger_count` config names and the renderer's historical
-`(angles, opening, target)` draw order). `robot_contract.py` remains the single source of
-physical joint limits, so the GUI, CLI, bridge and kinematics cannot drift on the contract.
+Thin adapters live in `dume_compat.py` and are re-exported by `Dum-E.py` only where the old
+single-file API differs from the shared modules (for example the legacy `finger_count` config
+names and the renderer's historical `(angles, opening, target)` draw order). `robot_contract.py`
+remains the single source of physical joint limits, so the GUI, CLI, bridge and kinematics
+cannot drift on the contract.
 
 ---
 

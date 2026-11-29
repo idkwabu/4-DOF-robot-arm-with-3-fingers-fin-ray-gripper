@@ -9,6 +9,8 @@
   "include": [
     "Dum-E.py",
     "Dum-E-2finger.py",
+    "dume_compat.py",
+    "state_utils.py",
     "gui_widgets.py",
     "view_limits.py",
     "robot_contract.py",

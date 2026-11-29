@@ -28,6 +28,7 @@ for _path in (REPO_ROOT, MOVEMENTS_DIR):
 
 import keyboard_control as kc  # noqa: E402
 import robot_arm as ra  # noqa: E402
+from state_utils import state_to_angles  # noqa: E402
 from view_limits import (  # noqa: E402
     ZOOM_IN_FACTOR,
     ZOOM_OUT_FACTOR,
@@ -42,17 +43,6 @@ from view_limits import (  # noqa: E402
 KEY_ALIASES = kc.KEY_ALIASES
 SCROLL_KEYS = kc.SCROLL_KEYS
 normalize_keysym = kc.normalize_keysym
-
-
-def state_to_angles(state: Mapping[str, float]) -> ra.JointAngles:
-    """Turn the six state values into the renderer's ``JointAngles``."""
-    return ra.JointAngles(
-        theta_base=float(state["base"]),
-        joint1=float(state["joint1"]),
-        joint2=float(state["joint2"]),
-        joint3=float(state["joint3"]),
-        joint4=float(state["gripper_roll"]),
-    )
 
 
 def workspace_view_limits(
