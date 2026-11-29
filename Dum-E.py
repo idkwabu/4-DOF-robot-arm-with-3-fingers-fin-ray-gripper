@@ -124,7 +124,7 @@ from gui_view import (  # noqa: E402
     on_mouse_wheel as _on_mouse_wheel_event,
     zoom_by as _zoom_by,
 )
-from state_utils import state_to_angles  # noqa: E402
+from state_utils import pose_from_angles, state_to_angles  # noqa: E402
 
 DEFAULT_STATE = brain.DEFAULT_STATE
 HELP_TEXT = brain.HELP_TEXT
@@ -1081,14 +1081,7 @@ class DumEApp:
                 if angles is None and self._opening is not None
                 else self.cfg.gripper_opening
             )
-        pose = {
-            "base": resolved_angles.theta_base,
-            "joint1": resolved_angles.joint1,
-            "joint2": resolved_angles.joint2,
-            "joint3": resolved_angles.joint3,
-            "gripper_roll": resolved_angles.joint4,
-            "gripper": float(opening),
-        }
+        pose = pose_from_angles(resolved_angles, opening)
         save_pose_state(pose)
         self.state = pose
         self._refresh_pose_labels()

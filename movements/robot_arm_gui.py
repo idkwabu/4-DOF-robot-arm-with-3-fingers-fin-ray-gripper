@@ -63,7 +63,8 @@ from gui_widgets import (
     grid_joint_field,
     joint_values_grid,
 )
-from robot_contract import replace_with_retry
+from state_io import write_json_atomic
+from state_utils import pose_from_angles  # noqa: E402
 from view_limits import (
     Limits,
     ZOOM_IN_FACTOR,
@@ -104,25 +105,14 @@ ROOT_STATE_FILE = BASE_DIR / "robot_state.json"
 
 
 def _write_state(path: Path, state: dict) -> None:
-    temp = path.with_name(path.name + ".tmp")
-    with temp.open("w", encoding="utf-8") as fp:
-        json.dump(state, fp, indent=2)
-        fp.write("\n")
-        fp.flush()
-    replace_with_retry(temp, path)
+    """Write via the shared fixed-temp atomic JSON helper."""
+    write_json_atomic(path, state)
 
 
 def _persist_pose(angles: ra.JointAngles, opening: Optional[float],
                   config: ra.RobotConfig) -> None:
     effective_opening = config.gripper_opening if opening is None else opening
-    state = {
-        "base": angles.theta_base,
-        "joint1": angles.joint1,
-        "joint2": angles.joint2,
-        "joint3": angles.joint3,
-        "gripper_roll": angles.gripper_roll,
-        "gripper": float(effective_opening),
-    }
+    state = pose_from_angles(angles, effective_opening)
     _write_state(MIND_STATE_FILE, state)
     _write_state(ROOT_STATE_FILE, state)
 

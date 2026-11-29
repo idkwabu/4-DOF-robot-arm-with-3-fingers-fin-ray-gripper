@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from movements import robot_arm as ra
+from state_utils import pose_from_angles  # noqa: E402
 
 # Physical/demo defaults.  The gripper is normalized closure: 0 = open, 1 = shut.
 # The ball radius has one source of truth: the renderer's visual sphere.
@@ -350,14 +351,7 @@ def random_points(
 
 def pose_from_waypoint(waypoint: Waypoint) -> dict[str, float]:
     """The six joint keys written to robot_state.json for a waypoint."""
-    return {
-        "base": waypoint.angles.theta_base,
-        "joint1": waypoint.angles.joint1,
-        "joint2": waypoint.angles.joint2,
-        "joint3": waypoint.angles.joint3,
-        "gripper_roll": waypoint.angles.joint4,
-        "gripper": float(waypoint.opening),
-    }
+    return pose_from_angles(waypoint.angles, waypoint.opening)
 
 
 def ball_position(

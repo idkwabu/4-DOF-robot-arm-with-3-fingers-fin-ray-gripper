@@ -1,8 +1,8 @@
-"""Shared conversion from persisted robot state to renderer joint angles.
+"""Shared conversion between persisted robot state and renderer joint angles.
 
-The GUI host and the keyboard simulator both keep six values in state files.
-This module owns the small mapping from those values to ``JointAngles`` so the
-two front ends cannot drift apart.
+The GUI host, keyboard simulator and pick-place controller all keep six values
+in state files.  This module owns both directions of that small mapping so the
+front ends cannot drift apart on the command JSON key contract.
 """
 from __future__ import annotations
 
@@ -28,3 +28,15 @@ def state_to_angles(state: Mapping[str, float]) -> ra.JointAngles:
         joint3=float(state["joint3"]),
         joint4=float(state["gripper_roll"]),
     )
+
+
+def pose_from_angles(angles: ra.JointAngles, opening: float) -> dict[str, float]:
+    """Return the exact six-key pose written to ``robot_state.json``."""
+    return {
+        "base": angles.theta_base,
+        "joint1": angles.joint1,
+        "joint2": angles.joint2,
+        "joint3": angles.joint3,
+        "gripper_roll": angles.joint4,
+        "gripper": float(opening),
+    }

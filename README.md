@@ -207,7 +207,8 @@ Dum-E.py     mind/mind.py          <- language layer
 | `Dum-E.py` | Main GUI. Imports the parser, state files, kinematics, renderer, keyboard controller, pick-place controller and Tk widgets from the shared modules, re-exporting the legacy adapter API for launchers and tests. |
 | `Dum-E-2finger.py` | Launches the main GUI with the same parser and kinematics, configured for two symmetrical fingers via `RobotConfig(gripper_fingers=2)`. |
 | `dume_compat.py` | Shared legacy Dum-E config, kinematics and renderer adapters over `movements/robot_arm.py`; re-exported by `Dum-E.py` so older scripts keep working. |
-| `state_utils.py` | Shared conversion from persisted six-value robot state to `JointAngles`, used by the main GUI and keyboard simulator. |
+| `state_utils.py` | Shared conversion between persisted six-value robot state and `JointAngles`, used by the GUI, keyboard simulator and pick-place controller. |
+| `state_io.py` | Shared atomic JSON writer used by the state-file writers in the GUI, CLI, keyboard and vision controllers. |
 | `robot_contract.py` | Shared joint-limit contract imported by the GUI, CLI brain, and kinematics module. |
 | `mind/mind.py` | The language layer alone, as a CLI. Owns the parser, resolver, state files and local model loader reused by the GUI. |
 | `mind/system_prompt.txt` | The contract handed to the model. Defines actions and directions. |
@@ -239,8 +240,8 @@ animation interpolation and 3-D renderer; `movements/pick_place.py` owns the pur
 jogging; `view_limits.py` owns the origin-anchored zoom and shared pacing constants;
 `gui_view.py` owns the view-box transitions; `gui_animation.py` owns the wall-clock frame
 scheduler; `gui_widgets.py` owns the Tk widgets, aligned input grids and Matplotlib canvas
-setup; `state_utils.py` owns the state-to-angles conversion; and `dume_compat.py` owns the
-legacy adapters.
+setup; `state_utils.py` owns both directions of the six-key state mapping; `state_io.py` owns
+atomic JSON persistence; and `dume_compat.py` owns the legacy adapters.
 
 Thin adapters live in `dume_compat.py` and are re-exported by `Dum-E.py` only where the old
 single-file API differs from the shared modules (for example the legacy `finger_count` config

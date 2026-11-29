@@ -38,11 +38,8 @@ for candidate in (REPO_ROOT, REPO_ROOT / "movements"):
         sys.path.insert(0, str(candidate))
 
 import robot_arm as arm_kinematics  # noqa: E402
-from robot_contract import (  # noqa: E402
-    JOINT_LIMITS,
-    normalize_gripper_value,
-    replace_with_retry,
-)
+from robot_contract import JOINT_LIMITS, normalize_gripper_value  # noqa: E402
+from state_io import write_pose_files  # noqa: E402
 
 JOINTS: Tuple[str, ...] = (
     "base",
@@ -492,21 +489,10 @@ def _json_number(value: float) -> float:
 
 def write_state_files(state: Dict[str, float], primary: Path, mirror: Optional[Path]) -> None:
     """Atomically write the pose to the primary and optional mirror files."""
-    payload = {joint: _json_number(state[joint]) for joint in JOINTS}
-    for path in (primary, mirror):
-        if path is None:
-            continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_name(
-            f"{path.name}.tmp.{os.getpid()}.{time.perf_counter_ns()}"
-        )
-        try:
-            with temp.open("w", encoding="utf-8") as handle:
-                json.dump(payload, handle, indent=2)
-                handle.write("\n")
-            replace_with_retry(temp, path)
-        finally:
-            temp.unlink(missing_ok=True)
+    write_pose_files(
+        state, JOINTS, primary, mirror,
+        temp_suffix=f".tmp.{os.getpid()}",
+    )
 
 
 def pose_changed(a: Dict[str, float], b: Dict[str, float], tolerance: float = 1e-4) -> bool:

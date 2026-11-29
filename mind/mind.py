@@ -6,7 +6,8 @@ from typing import Any, cast
 
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR.parent))
-from robot_contract import JOINT_LIMITS, normalize_gripper_value, replace_with_retry
+from robot_contract import JOINT_LIMITS, normalize_gripper_value
+from state_io import write_json_atomic
 
 MODEL_PATH = BASE_DIR / "dum-e-qwen3-merged"
 COMMAND_FILE = BASE_DIR / "robot_command.json"
@@ -296,14 +297,8 @@ def _number(value: float) -> float | int:
 
 
 def _write_json(path: Path, data: dict) -> None:
-    # Write to a sibling temp file, then retry the Windows-safe replace so a
-    # brief lock from a reader cannot leave a half-written robot_state.json.
-    temp = path.with_name(path.name + ".tmp")
-    with temp.open("w", encoding="utf-8") as fp:
-        json.dump(data, fp, indent=2)
-        fp.write("\n")
-        fp.flush()
-    replace_with_retry(temp, path)
+    """Write via the shared fixed-temp atomic JSON helper."""
+    write_json_atomic(path, data)
 
 
 def absolute_command(command: dict, state_file: Path | None = None) -> dict:

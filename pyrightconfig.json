@@ -11,6 +11,7 @@
     "Dum-E-2finger.py",
     "dume_compat.py",
     "state_utils.py",
+    "state_io.py",
     "gui_animation.py",
     "gui_view.py",
     "gui_widgets.py",
