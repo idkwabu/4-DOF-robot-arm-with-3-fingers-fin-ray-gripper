@@ -18,7 +18,7 @@ Everything shares ONE angle contract, the one the trained model was fitted
 against and that ``robot_state.json`` already stores:
 
     base  -180 .. 180   yaw about +Z, 0 = +X, 90 = +Y, +/-180 = -X
-    joint1 -90 .. 90    shoulder angle from horizontal outward (positive rises)
+    joint1   0 .. 180   shoulder angle: 0/180 horizontal, 90 straight up
     joint2 -150 .. 150   link L2 RELATIVE to L1
     joint3 -120 .. 120   link L3 RELATIVE to L2
     joint4 -180 .. 180   wrist/tool roll about the tool axis (legacy gripper_roll)

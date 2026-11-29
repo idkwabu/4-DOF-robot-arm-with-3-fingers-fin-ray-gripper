@@ -83,7 +83,7 @@ The watcher reads the root `robot_state.json` by default and sends each changed 
 `--state PATH` to choose another JSON file, `--baud RATE` to override the 115200 baud
 default, or `--poll SECONDS` to change the 0.1-second polling interval. It validates each
 joint against its logical limits and linearly maps the whole logical range to 0..180:
-base -180..180, shoulder/joint1 -90..90, elbow/joint2 -150..150, wrist/joint3 -120..120,
+base -180..180, shoulder/joint1 0..180 (identity), elbow/joint2 -150..150, wrist/joint3 -120..120,
 gripper_roll -180..180, and gripper opening 0..1 (0 = closed, 1 = open). Older state files
 that stored the gripper as 0..100 are normalized on read. Older state files without
 `gripper_roll` default it to 0°. These are
@@ -368,7 +368,7 @@ The model also has a `default` direction for non-spatial actions (`home`, `stop`
 ```python
 JOINT_RANGES = {
     "base":   (-180, 180),   # signed yaw range; 90 is the command preset's centre
-    "joint1": (-90, 90),
+    "joint1": (0, 180),       # 0/180 horizontal, 90 straight up
     "joint2": (-150, 150),
     "joint3": (-120, 120),
     "gripper_roll": (-180, 180),

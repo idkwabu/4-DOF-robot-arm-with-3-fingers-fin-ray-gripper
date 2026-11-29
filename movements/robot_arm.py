@@ -93,9 +93,9 @@ GRIP_DEPTH: float = FINGER_ARC_RADIUS * math.sin(math.radians(FINGER_CURL_DEG))
 # arm is built.  Ranges are inclusive on both ends.
 #
 #   base:     (-180, 180)    full servo yaw range.
-#   joint1:   (-90, 90)      shoulder angle in the radial-Z plane, measured
-#                            from horizontal outward (0 = horizontal,
-#                            positive = rising, negative = falling).
+#   joint1:   (0, 180)       shoulder angle in the radial-Z plane: 0 = outward
+#                            horizontal, 90 = straight up, 180 = inward
+#                            horizontal.
 #   joint2:   (-150, 150)    relative angle of link 2 w.r.t. link 1.
 #                            NOTE: the up/down IK branch is selected by the
 #                            sign of (joint2 + delta_g), not by the raw sign
@@ -1337,7 +1337,7 @@ class RobotView:
         self._finger_tips = line(linestyle="None", marker="o", markersize=4,
                                  color="tab:cyan")
         self._palm = line(color="dimgray", linewidth=2)
-        self._grip = line(linestyle="None", marker="o", markersize=5,
+        self._grip = line(linestyle="None", marker="o", markersize=3,
                           color="tab:red")
         self._target = line(color="tab:red", linestyle=":", linewidth=1)
         self._target.set_visible(False)

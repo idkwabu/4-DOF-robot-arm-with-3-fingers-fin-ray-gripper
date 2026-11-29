@@ -778,7 +778,7 @@ GRIP_DEPTH = 124.05       # mm  constant on-axis grasp depth (= R_arc·sin(curl)
 GRIPPER_OPENING = 1.0     # 0 = closed (tips meet on axis) .. 1 = open
 JOINT_LIMITS = {
     "base":     (-180.0, 180.0),   # full signed yaw range
-    "joint1":   (-90.0, 90.0),    # shoulder from horizontal outward; + rises
+    "joint1":   (0.0, 180.0),     # shoulder: 0/180 horizontal, 90 straight up
     "joint2":   (-150.0, 150.0),   # relative link-2 angle
     "joint3":   (-120.0, 120.0),   # wrist angle relative to the forearm
     "gripper_roll": (-180.0, 180.0), # gripper rotation about the tool axis

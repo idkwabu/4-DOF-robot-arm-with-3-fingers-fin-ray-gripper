@@ -26,7 +26,7 @@ class RobotArmFacadeTests(unittest.TestCase):
             ra.DEFAULT_CONFIG.joint_limits,
             {
                 "base": (-180.0, 180.0),
-                "joint1": (-90.0, 90.0),
+                "joint1": (0.0, 180.0),
                 "joint2": (-150.0, 150.0),
                 "joint3": (-120.0, 120.0),
                 "joint4": (-180.0, 180.0),
@@ -196,12 +196,12 @@ class RobotArmFacadeTests(unittest.TestCase):
             )
 
     def test_shoulder_and_wrist_limits_are_inclusive_and_enforced(self):
-        for shoulder in (-90.0, 90.0):
+        for shoulder in (0.0, 90.0, 180.0):
             self.assertTrue(ra.check_joint_limits(0.0, shoulder, 0.0, 0.0))
         for wrist in (-120.0, 120.0):
             self.assertTrue(ra.check_joint_limits(0.0, 0.0, 0.0, wrist))
-        self.assertFalse(ra.check_joint_limits(0.0, -90.001, 0.0, 0.0))
-        self.assertFalse(ra.check_joint_limits(0.0, 90.001, 0.0, 0.0))
+        self.assertFalse(ra.check_joint_limits(0.0, -0.001, 0.0, 0.0))
+        self.assertFalse(ra.check_joint_limits(0.0, 180.001, 0.0, 0.0))
         self.assertFalse(ra.check_joint_limits(0.0, 0.0, 0.0, -120.001))
         self.assertFalse(ra.check_joint_limits(0.0, 0.0, 0.0, 120.001))
 

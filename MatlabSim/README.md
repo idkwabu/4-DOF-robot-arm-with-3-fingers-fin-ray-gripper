@@ -164,7 +164,7 @@ finite and inside its expected range:
 | JSON field | Valid range | CAD joint (v2) | CAD joint (v3) | Mapping applied |
 |---|---|---|---|---|
 | `base` | `-180..180` deg | `base_yaw_joint` | `base_yaw` | negated |
-| `joint1` | `-90..90` deg | `shoulder_pitch_joint` | `shoulder_pitch` | minus 90 deg |
+| `joint1` | `0..180` deg (`90` = straight up) | `shoulder_pitch_joint` | `shoulder_pitch` | minus 90 deg |
 | `joint2` | `-150..150` deg | `elbow_pitch_joint` | `elbow_pitch` | unchanged |
 | `joint3` | `-120..120` deg | `wrist_pitch_joint` | `wrist_pitch` | unchanged |
 | `gripper_roll` | `-180..180` deg | `wrist_roll_joint` | `wrist_roll` | unchanged |
@@ -177,9 +177,9 @@ armPoseDeg = values(1:5) .* [-1 1 1 1 1] + [0 -90 0 0 0];
 pose = deg2rad(armPoseDeg);
 ```
 
-The `-90` offset on `joint1` is why the runners override the shoulder joint
-limits in the live model to `[-pi, 0]` rad, even though the URDF declares
-`[-pi/2, pi/2]`.
+The `-90` offset maps the `0..180` state range to the URDF shoulder range, so the
+runners override that joint's limits in the live model to `[-pi/2, pi/2]` rad,
+matching the URDF declaration.
 
 Gripper mapping:
 

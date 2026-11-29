@@ -52,7 +52,7 @@ Run the tests:
 | Key | Action |
 |---|---|
 | `A` / `D` | base yaw − / + |
-| `W` / `S` | joint1 tilt + / − |
+| `W` / `S` | joint1 tilt + / − (clamped to `0..180`; `90` is straight up) |
 | `Q` / `E` | joint2 tilt + / − |
 | `Up` / `Down` | joint3 tilt + / − |
 | `Left` / `Right` | gripper roll − / + |

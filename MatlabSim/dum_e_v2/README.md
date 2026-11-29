@@ -112,8 +112,8 @@ pose = deg2rad([armPoseDeg gripperServoDeg]).';
 | `gripper_roll` | deg → rad | `wrist_roll_joint` | direct q/qd/qdd |
 | `gripper` | `0..1` → `0..59.3 deg` → rad | `gripper_servo_pivot_joint` | **filtered** q/qd/qdd |
 
-The `-90 deg` shift on `joint1` is why the runner overrides that joint's limits
-in the live model to `[-pi, 0] rad`; the URDF itself declares `[-pi/2, pi/2]`.
+The `-90 deg` shift maps the `0..180` state range to `[-pi/2, pi/2] rad`, so the
+runner overrides that joint's limits in the live model to match the URDF.
 
 ### What MATLAB sets on those joint blocks
 

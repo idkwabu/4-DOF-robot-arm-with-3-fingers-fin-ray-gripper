@@ -356,7 +356,7 @@ class DumERuntimeTests(unittest.TestCase):
     def test_all_interfaces_use_the_shared_joint_limits(self):
         shared = dict(dume.JOINT_LIMITS)
         self.assertEqual(shared["base"], (-180.0, 180.0))
-        self.assertEqual(shared["joint1"], (-90.0, 90.0))
+        self.assertEqual(shared["joint1"], (0.0, 180.0))
         self.assertEqual(shared["joint2"], (-150.0, 150.0))
         self.assertEqual(shared["joint3"], (-120.0, 120.0))
         self.assertEqual(shared["gripper_roll"], (-180.0, 180.0))

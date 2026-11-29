@@ -81,7 +81,7 @@ class StateToAnglesTests(unittest.TestCase):
         state = dict(kc.DEFAULT_STATE)
         state.update(
             base=12.5,
-            joint1=-34.0,
+            joint1=34.0,
             joint2=56.0,
             joint3=-78.0,
             gripper_roll=90.0,
@@ -91,7 +91,7 @@ class StateToAnglesTests(unittest.TestCase):
         angles = kg.state_to_angles(state)
 
         self.assertEqual(angles.theta_base, 12.5)
-        self.assertEqual(angles.joint1, -34.0)
+        self.assertEqual(angles.joint1, 34.0)
         self.assertEqual(angles.joint2, 56.0)
         self.assertEqual(angles.joint3, -78.0)
         self.assertEqual(angles.joint4, 90.0)
