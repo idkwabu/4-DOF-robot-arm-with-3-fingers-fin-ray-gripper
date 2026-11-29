@@ -49,6 +49,7 @@ from gui_widgets import (
 )
 from robot_contract import replace_with_retry
 from view_limits import (
+    Limits,
     ZOOM_IN_FACTOR,
     ZOOM_OUT_FACTOR,
     origin_centered_limits,
@@ -61,10 +62,8 @@ import matplotlib
 
 try:
     matplotlib.use("TkAgg")  # select the GUI backend before importing its canvas
-    from matplotlib.backends.backend_tkagg import (  # noqa: E402
-        FigureCanvasTkAgg,
-        NavigationToolbar2Tk,
-    )
+    from matplotlib.backends._backend_tk import NavigationToolbar2Tk  # noqa: E402
+    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg  # noqa: E402
     from matplotlib.figure import Figure  # noqa: E402
     from mpl_toolkits.mplot3d import Axes3D  # noqa: E402,F401  (registers 3d)
 except Exception as exc:  # pragma: no cover - environment dependent
@@ -114,6 +113,42 @@ def _persist_pose(angles: ra.JointAngles, opening: Optional[float],
 
 class RobotArmApp:
     """Main window: a notebook with the 5 workflow stages."""
+
+    # Widgets installed through ``setattr`` by the shared grid helpers.
+    fk_base: _Field
+    fk_j1: _Field
+    fk_j2: _Field
+    fk_j3: _Field
+    fk_j4: _Field
+    fk_open: _Field
+    ik_x: _Field
+    ik_y: _Field
+    ik_z: _Field
+    ik_open: _Field
+    ik_roll: _Field
+    ik_j3: ttk.Combobox
+    ik_mode: ttk.Combobox
+    rc_x: _Field
+    rc_y: _Field
+    rc_z: _Field
+    rc_j3: _Field
+    rc_open: _Field
+    vf_n: _Field
+    vf_open: _Field
+    v_base: _SpinField
+    v_j1: _SpinField
+    v_j2: _SpinField
+    v_j3_ang: _SpinField
+    v_j4_ang: _SpinField
+    v_roll_ang: _SpinField
+    v_open_a: _SpinField
+    v_x: _Field
+    v_y: _Field
+    v_z: _Field
+    v_j3: ttk.Combobox
+    v_open_t: _SpinField
+    v_roll_t: _SpinField
+    v_mode: ttk.Combobox
 
     def __init__(self, root: tk.Tk, config: ra.RobotConfig = DEFAULT_CFG) -> None:
         self.root = root
@@ -609,14 +644,18 @@ class RobotArmApp:
         )
         return span(base) if base else None
 
-    def _ensure_view_limits(self, angles=None, target=None, opening=None):
+    def _ensure_view_limits(
+        self, angles=None, target=None, opening=None
+    ) -> Limits:
         """Create the persistent view box on first draw, preserving zoom."""
-        if self.view_limits is None:
+        if self.view_limits is None or self.base_view_limits is None:
             pose = angles or getattr(self, "_current_angles", None) or ra.HOME_ANGLES
             base = self._limits_for_pose(pose, target, opening)
             self.base_view_limits = base
             self.view_limits = zoom_limits(base, self.zoom_factor)
-        return self.view_limits
+        limits = self.view_limits
+        assert limits is not None
+        return limits
 
     def _redraw_current_pose(self) -> None:
         """Apply a new zoom immediately without waiting for the next command."""
@@ -641,15 +680,18 @@ class RobotArmApp:
     def _zoom(self, factor: float) -> None:
         """Zoom the view about the arm origin, so the grid planes stay aligned."""
         self._ensure_view_limits()
-        candidate = zoom_within_bounds(
-            self.view_limits, self.base_view_limits, factor
-        )
+        current = self.view_limits
+        base = self.base_view_limits
+        if current is None or base is None:
+            return
+        candidate = zoom_within_bounds(current, base, factor)
         if candidate is None:
             return
         self.view_limits = candidate
         self.zoom_factor *= factor
-        if getattr(self, "_anim_base_limits", None) is not None:
-            self._anim_limits = zoom_limits(self._anim_base_limits, self.zoom_factor)
+        anim_base = getattr(self, "_anim_base_limits", None)
+        if anim_base is not None:
+            self._anim_limits = zoom_limits(anim_base, self.zoom_factor)
         self._redraw_current_pose()
 
     def _fit_view(self) -> None:

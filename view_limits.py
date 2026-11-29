@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Iterable, Optional
+from typing import Iterable, Optional, cast
 
 Limits = tuple[tuple[float, float], tuple[float, float], tuple[float, float]]
 
@@ -33,12 +33,15 @@ def zoom_limits(
     centres = (0.0, 0.0, 0.0) if anchor is None else tuple(float(v) for v in anchor)
     if len(centres) != 3:
         raise ValueError("anchor must contain exactly three values")
-    return tuple(
-        (
-            centre + (low - centre) * factor,
-            centre + (high - centre) * factor,
-        )
-        for (low, high), centre in zip(pairs, centres)
+    return cast(
+        Limits,
+        tuple(
+            (
+                centre + (low - centre) * factor,
+                centre + (high - centre) * factor,
+            )
+            for (low, high), centre in zip(pairs, centres)
+        ),
     )
 
 

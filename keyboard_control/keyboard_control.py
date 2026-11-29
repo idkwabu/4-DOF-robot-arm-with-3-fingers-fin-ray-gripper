@@ -1,7 +1,7 @@
 """Continuous keyboard jog control for DUM-E.
 
 One keyboard drives the six values stored in ``robot_state.json``.  Holding a
-key jogs one joint; arrow keys, Shift, and Space cover the wrist and gripper.
+key jogs one joint; arrow keys, Shift, and V cover the wrist and gripper.
 The controller reads the current pose at startup, so control never snaps to a
 preset, and writes smoothed poses at 20 Hz for ``servo_controller.py``.
 
@@ -76,6 +76,7 @@ VK_CODES: Dict[str, int] = {
     "ESC": 0x1B,
     "CTRL": 0x11,
     "C": 0x43,
+    "V": 0x56,
 }
 
 # key -> (joint, direction).  Opposing keys cancel, so A+D means no motion.
@@ -92,7 +93,7 @@ JOG_KEYS: Dict[str, tuple[str, float]] = {
     "RIGHT": ("gripper_roll", 1.0),
     "LSHIFT": ("gripper", 1.0),
     "RSHIFT": ("gripper", 1.0),
-    "SPACE": ("gripper", -1.0),
+    "V": ("gripper", -1.0),
 }
 
 # Tk keysym names are lower-case in ``event.keysym``.  These helpers live here
@@ -350,7 +351,7 @@ Controls:
   Q / E          joint2 tilt + / -
   Up / Down      joint3 tilt + / -
   Left / Right   gripper roll - / +
-  Shift / Space  gripper open / close (1 -> 0)
+  Shift / V      gripper open / close (1 -> 0)
   R              reset to the pose captured at startup
   H              move smoothly to the default/home pose
   P              print the current pose once

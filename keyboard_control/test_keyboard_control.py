@@ -97,26 +97,30 @@ class KeyboardControlTests(unittest.TestCase):
                     controller.startup_pose[joint] + direction * speed * 0.2,
                 )
 
-    def test_shift_opens_and_space_closes_the_gripper(self):
+    def test_shift_opens_and_v_closes_the_gripper(self):
         with tempfile.TemporaryDirectory() as directory:
             opened, _ = self.controller(directory, gripper=0.5)
             opened.tick(0.25, frozenset({"LSHIFT"}))
             self.assertAlmostEqual(opened.pose["gripper"], 0.7)
 
             closed, _ = self.controller(directory, gripper=0.5)
-            closed.tick(0.25, frozenset({"SPACE"}))
+            closed.tick(0.25, frozenset({"V"}))
             self.assertAlmostEqual(closed.pose["gripper"], 0.3)
 
             right_shift, _ = self.controller(directory, gripper=0.5)
             right_shift.tick(0.25, frozenset({"RSHIFT"}))
             self.assertAlmostEqual(right_shift.pose["gripper"], 0.7)
 
+            space, _ = self.controller(directory, gripper=0.5)
+            space.tick(0.25, frozenset({"SPACE"}))
+            self.assertAlmostEqual(space.pose["gripper"], 0.5)
+
     def test_opposing_keys_cancel_and_values_stay_in_range(self):
         with tempfile.TemporaryDirectory() as directory:
             controller, _ = self.controller(
                 directory, base=180, joint2=150, gripper=1.0
             )
-            controller.tick(0.5, frozenset({"A", "D", "Q", "LSHIFT", "SPACE"}))
+            controller.tick(0.5, frozenset({"A", "D", "Q", "LSHIFT", "V"}))
             self.assertEqual(controller.pose["base"], 180.0)
             self.assertEqual(controller.pose["joint2"], 150.0)
             self.assertEqual(controller.pose["gripper"], 1.0)
@@ -207,6 +211,7 @@ class SharedTkHelpersTests(unittest.TestCase):
     def test_normalize_keysym_maps_aliases_and_plain_letters(self):
         self.assertEqual(kb.normalize_keysym("d"), "D")
         self.assertEqual(kb.normalize_keysym("Shift_L"), "LSHIFT")
+        self.assertEqual(kb.normalize_keysym("v"), "V")
         self.assertEqual(kb.normalize_keysym("space"), "SPACE")
         self.assertEqual(kb.normalize_keysym("Escape"), "ESC")
         self.assertIsNone(kb.normalize_keysym("Return"))

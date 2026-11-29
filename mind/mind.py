@@ -2,6 +2,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR.parent))
@@ -389,7 +390,7 @@ def save_pose_state(pose: dict, state_file: Path | None = None) -> dict:
         value = _normalized_state_value(joint, pose.get(joint))
         if not _in_range(value, *JOINT_RANGES[joint]):
             raise ValueError(f"Invalid {joint} value {value!r}; refusing to save pose.")
-        state[joint] = _number(value)
+        state[joint] = _number(cast(float, value))
     path = STATE_FILE if state_file is None else state_file
     _write_json(path, state)
     return state
@@ -611,7 +612,7 @@ def parse_explicit_values(prompt: str) -> dict:
         value = float(match.group(2))
         value = _normalized_state_value(target, value)
         if _in_range(value, *JOINT_RANGES[target]):
-            overrides[target] = _number(value)
+            overrides[target] = _number(cast(float, value))
     both = re.search(
         r"\b(?:both|all)\s+joints?\b[^.\n\d-]{0,15}(-?\d+)\b",
         normalized,
@@ -657,7 +658,7 @@ def gripper_from_prompt(prompt: str) -> float | None:
         value = float(next(group for group in amount.groups() if group is not None))
         value = normalize_gripper_value(value)
         if _in_range(value, *JOINT_RANGES["gripper"]):
-            return _number(value)
+            return _number(cast(float, value))
     # "halfway" is only a gripper value when the gripper is actually named;
     # the rest of the gestures mean the gripper on their own.
     if GRIPPER_NOUN.search(prompt) and GRIPPER_HALF.search(normalized):
@@ -743,6 +744,8 @@ def _ask_model(prompt: str) -> dict:
     import torch
 
     model, tokenizer = _load_model()
+    if model is None or tokenizer is None:
+        raise RuntimeError("The local model failed to load.")
     prompt_text = tokenizer.apply_chat_template(
         [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
         tokenize=False,
@@ -751,7 +754,7 @@ def _ask_model(prompt: str) -> dict:
     )
     inputs = tokenizer(prompt_text, return_tensors="pt").to(model.device)
     with torch.no_grad():
-        outputs = model.generate(
+        outputs = cast(Any, model).generate(
             **inputs,
             max_new_tokens=64,
             do_sample=False,
@@ -776,8 +779,9 @@ def _ask_model(prompt: str) -> dict:
 
 def main() -> None:
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="replace")
 
     print(f"Dum-E ready. Using model: {MODEL_PATH.name}")
     print(HELP_TEXT)

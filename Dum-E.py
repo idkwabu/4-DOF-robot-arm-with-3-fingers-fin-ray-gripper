@@ -45,13 +45,15 @@ import sys
 import threading
 import time
 import tkinter as tk
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from tkinter import messagebox, ttk
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from robot_contract import JOINT_LIMITS
 from view_limits import (
+    Limits,
     ZOOM_IN_FACTOR,
     ZOOM_OUT_FACTOR,
     origin_centered_limits,
@@ -79,11 +81,9 @@ from gui_widgets import (  # noqa: E402
     UI_PAD_Y,
     VALUE_FONT,
     _Field,
-    _Output,
     _SpinField,
     _opt_opening,
     _req_float,
-    _same_opening,
     _same_pose,
 )
 
@@ -139,12 +139,6 @@ def _write_json(path: Path, data: dict) -> None:
     brain._write_json(path, data)
 
 
-def _write_state_files(state: dict) -> None:
-    """Keep the shared mind state and root-level GUI state mirror in sync."""
-    _write_json(STATE_FILE, state)
-    _write_json(ROOT_STATE_FILE, state)
-
-
 def load_state() -> dict:
     """The last pose Dum-E remembers, per joint."""
     return brain.load_state(STATE_FILE)
@@ -188,41 +182,37 @@ _load_model = brain._load_model
 ask_model = brain._ask_model
 
 
-def ask_brain(prompt: str) -> dict:
-    """Parser first, local model only when the parser abstains."""
-    local = build_local_command(prompt)
-    if local is not None:
-        return local
-    return ask_model(prompt)
 # =====================================================================
 # 2. GEOMETRY, KINEMATICS AND RENDERING ADAPTERS
 # =====================================================================
 
-def RobotConfig(**kwargs):
-    """Build the shared ``robot_arm.RobotConfig`` with legacy Dum-E names.
+class RobotConfig(ra.RobotConfig):
+    """Shared config with legacy Dum-E keyword names.
 
     The old single-file app called the finger settings ``finger_count``,
     ``finger_spread`` and ``finger_curl``.  Translating here keeps launchers
     such as ``Dum-E-2finger.py`` unchanged while the library stays canonical.
     """
-    aliases = {
-        "finger_count": "gripper_fingers",
-        "finger_spread": "finger_opening_deg",
-        "finger_curl": "finger_curl_deg",
-    }
-    translated = {aliases.get(key, key): value for key, value in kwargs.items()}
-    translated.setdefault("l0", ra.L0)
-    translated.setdefault("l1", ra.L1)
-    translated.setdefault("l2", ra.L2)
-    translated.setdefault("l3", ra.L3)
-    translated.setdefault("wrist_stem_angle", ra.WRIST_STEM_ANGLE)
-    translated.setdefault("gripper_fingers", ra.GRIPPER_FINGERS)
-    translated.setdefault("finger_length", ra.FINGER_LENGTH)
-    translated.setdefault("finger_opening_deg", ra.FINGER_OPENING_DEG)
-    translated.setdefault("finger_curl_deg", ra.FINGER_CURL_DEG)
-    translated.setdefault("gripper_opening", ra.GRIPPER_OPENING)
-    translated.setdefault("joint_limits", dict(ra.JOINT_LIMITS))
-    return ra.RobotConfig(**translated)
+
+    def __init__(self, **kwargs: Any) -> None:
+        aliases = {
+            "finger_count": "gripper_fingers",
+            "finger_spread": "finger_opening_deg",
+            "finger_curl": "finger_curl_deg",
+        }
+        translated = {aliases.get(key, key): value for key, value in kwargs.items()}
+        translated.setdefault("l0", ra.L0)
+        translated.setdefault("l1", ra.L1)
+        translated.setdefault("l2", ra.L2)
+        translated.setdefault("l3", ra.L3)
+        translated.setdefault("wrist_stem_angle", ra.WRIST_STEM_ANGLE)
+        translated.setdefault("gripper_fingers", ra.GRIPPER_FINGERS)
+        translated.setdefault("finger_length", ra.FINGER_LENGTH)
+        translated.setdefault("finger_opening_deg", ra.FINGER_OPENING_DEG)
+        translated.setdefault("finger_curl_deg", ra.FINGER_CURL_DEG)
+        translated.setdefault("gripper_opening", ra.GRIPPER_OPENING)
+        translated.setdefault("joint_limits", dict(ra.JOINT_LIMITS))
+        super().__init__(**translated)
 
 
 JointAngles = ra.JointAngles
@@ -233,8 +223,14 @@ GripperPose = ra.FingerGripper
 class RobotView(ra.RobotView):
     """Shared renderer with Dum-E's original ``(angles, opening, target)`` order."""
 
-    def draw(self, angles, opening=None, target=None, fixed_limits=None,
-             grid_span=None):
+    def draw(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self,
+        angles: JointAngles,
+        opening: float | None = None,
+        target: CartesianPoint | None = None,
+        fixed_limits: Limits | None = None,
+        grid_span: float | None = None,
+    ) -> list:
         if fixed_limits is None:
             fixed_limits = animation_limits((angles,), opening, target, self.cfg)
         return super().draw(
@@ -246,21 +242,17 @@ L0 = ra.L0
 L1 = ra.L1
 L2 = ra.L2
 L3 = ra.L3
-FINGER_COUNT = ra.GRIPPER_FINGERS
 FINGER_LENGTH = ra.FINGER_LENGTH
-FINGER_SPREAD_DEG = ra.FINGER_OPENING_DEG
 FINGER_CURL_DEG = ra.FINGER_CURL_DEG
 FINGER_ARC_RADIUS = ra.FINGER_ARC_RADIUS
 FINGER_BASE_RADIUS = ra.FINGER_BASE_RADIUS
 GRIP_DEPTH = ra.GRIP_DEPTH
 FINGER_PATH_SAMPLES = ra.FINGER_PATH_SAMPLES
-WRIST_HOME = ra.WRIST_STEM_ANGLE
 STEM_DOWN_ANGLE_DEG = ra.STEM_DOWN_ANGLE_DEG
 BASE_RADIUS_MM = ra.BASE_RADIUS_MM
 VIZ_ANIM_FRAMES = ra.VIZ_ANIM_FRAMES
 VIZ_ANIM_FRAME_MS = ra.VIZ_ANIM_FRAME_MS
 REACH_EPSILON_MM = ra.REACH_EPSILON_MM
-DEGENERATE_SPAN_MM = ra.MIN_D_SHARE_LIMIT
 POSITION_TOLERANCE_MM = 0.5
 
 CONFIG = RobotConfig()
@@ -269,14 +261,14 @@ HOME_ANGLES = JointAngles(DEFAULT_STATE["base"], DEFAULT_STATE["joint1"],
                           DEFAULT_STATE["gripper_roll"])
 
 
-def check_joint_limits(angles: JointAngles, config: RobotConfig = CONFIG) -> bool:
+def check_joint_limits(angles: JointAngles, config: ra.RobotConfig = CONFIG) -> bool:
     return ra.check_joint_limits(
         angles.theta_base, angles.joint1, angles.joint2, angles.joint3,
         config, angles.joint4,
     )
 
 
-def _require_limits(angles: JointAngles, config: RobotConfig = CONFIG) -> None:
+def _require_limits(angles: JointAngles, config: ra.RobotConfig = CONFIG) -> None:
     if not check_joint_limits(angles, config):
         raise ValueError(
             "The solution leaves a joint outside its range: "
@@ -286,14 +278,15 @@ def _require_limits(angles: JointAngles, config: RobotConfig = CONFIG) -> None:
         )
 
 
-def gripper_spread(opening: float | None, config: RobotConfig = CONFIG) -> float:
+def gripper_spread(opening: float | None, config: ra.RobotConfig = CONFIG) -> float:
     """Radians a finger sits off the tool axis."""
     spread, _, _, _ = ra._gripper_pose_params(config, opening)
     return spread
 
 
 def forward_kinematics(
-    angles: JointAngles, opening: float = 1.0, config: RobotConfig = CONFIG
+    angles: JointAngles, opening: float | None = 1.0,
+    config: ra.RobotConfig = CONFIG,
 ) -> CartesianPoint:
     """World position of the grip point for a pose."""
     _require_limits(angles, config)
@@ -304,7 +297,8 @@ def forward_kinematics(
 
 
 def gripper_pose(
-    angles: JointAngles, opening: float = 1.0, config: RobotConfig = CONFIG
+    angles: JointAngles, opening: float | None = 1.0,
+    config: ra.RobotConfig = CONFIG,
 ) -> GripperPose:
     """Every joint origin, the tool axis and the fingertips for a pose."""
     _require_limits(angles, config)
@@ -319,8 +313,8 @@ def gripper_pose(
 
 def inverse_kinematics(
     x: float, y: float, z: float, joint2_up: bool = True,
-    joint3: float | str = "auto", opening: float = 1.0,
-    config: RobotConfig = CONFIG, gripper_roll: float = 0.0,
+    joint3: float | str = "auto", opening: float | None = 1.0,
+    config: ra.RobotConfig = CONFIG, gripper_roll: float = 0.0,
 ) -> JointAngles:
     """Solve for the joint angles that put the grip point on (x, y, z)."""
     solve = lambda up: ra.inverse_kinematics(
@@ -355,7 +349,7 @@ def inverse_kinematics(
 
 def is_reachable(
     x: float, y: float, z: float, joint3: float | str = "auto",
-    opening: float = 1.0, config: RobotConfig = CONFIG,
+    opening: float | None = 1.0, config: ra.RobotConfig = CONFIG,
 ) -> bool:
     """True when a limit-valid grip-point pose exists for the target."""
     if not all(math.isfinite(value) for value in (x, y, z)):
@@ -367,13 +361,14 @@ def is_reachable(
     return True
 
 
-def _forearm(joint3: float, opening: float, config: RobotConfig = CONFIG):
+def _forearm(joint3: float, opening: float | None, config: ra.RobotConfig = CONFIG):
     """Effective forearm length and direction for a wrist angle in radians."""
     return ra.forearm_for_joint3(joint3, config, opening)
 
 
 def verify_fk_ik(
-    samples: int = 20, opening: float = 1.0, config: RobotConfig = CONFIG
+    samples: int = 20, opening: float | None = 1.0,
+    config: ra.RobotConfig = CONFIG,
 ) -> str:
     """Round-trip random poses and report the worst error in Dum-E's format."""
     import random
@@ -422,9 +417,11 @@ interpolate_opening = ra.interpolate_opening
 
 
 def animation_limits(
-    frames, opening: float = 1.0, target: Any = None,
-    config: RobotConfig = CONFIG,
-) -> tuple[tuple[float, float], ...]:
+    frames: Iterable[JointAngles],
+    opening: float | Sequence[float] | None = 1.0,
+    target: CartesianPoint | None = None,
+    config: ra.RobotConfig = CONFIG,
+) -> Limits:
     """Equal-aspect box enclosing every pose in a trajectory.
 
     The framing policy is Dum-E's own: it keeps the origin and three synthetic
@@ -464,19 +461,22 @@ def animation_limits(
     ])
     axes = list(zip(*[(p.x, p.y, p.z) for p in points]))
     bounds = [(min(0.0, min(axis)), max(0.0, max(axis))) for axis in axes]
-    span = max(max(hi - lo for lo, hi in bounds) * 1.08, 300.0)
-    return tuple(
-        ((lo + hi - span) / 2.0, (lo + hi + span) / 2.0)
-        for lo, hi in bounds
+    view_span = max(max(hi - lo for lo, hi in bounds) * 1.08, 300.0)
+    return cast(
+        Limits,
+        tuple(
+            ((lo + hi - view_span) / 2.0, (lo + hi + view_span) / 2.0)
+            for lo, hi in bounds
+        ),
     )
 
 
 def draw_robot(
-    axis_view, angles: JointAngles, opening: float = 1.0,
-    config: RobotConfig = CONFIG, target: Any = None,
-    fixed_limits: tuple[tuple[float, float], ...] | None = None,
+    axis_view, angles: JointAngles, opening: float | None = 1.0,
+    config: ra.RobotConfig = CONFIG, target: CartesianPoint | None = None,
+    fixed_limits: Limits | None = None,
     grid_span: float | None = None,
-) -> None:
+) -> list:
     """Render the arm, the fixed L0 column and the coordinate triad."""
     return RobotView(axis_view, config).draw(
         angles, target=target, opening=opening, fixed_limits=fixed_limits,
@@ -508,7 +508,24 @@ def _pause_keyboard(app) -> None:
 class DumEApp:
     """The five geometry tabs plus a Command tab wired to the brain."""
 
-    def __init__(self, root: tk.Tk, config: RobotConfig = CONFIG) -> None:
+    # Widgets installed by the grid helpers; declared here so static analyzers
+    # can see the attributes that ``setattr`` creates at runtime.
+    v_base: _SpinField
+    v_j1: _SpinField
+    v_j2: _SpinField
+    v_j3: _SpinField
+    v_j4: _SpinField
+    v_open: _SpinField
+    v_roll: _SpinField
+    v_x: _Field
+    v_y: _Field
+    v_z: _Field
+    v_tgt_j3: ttk.Combobox
+    v_mode: ttk.Combobox
+    v_open_t: _SpinField
+    v_roll_t: _SpinField
+
+    def __init__(self, root: tk.Tk, config: ra.RobotConfig = CONFIG) -> None:
         self.root = root
         self.cfg = config
         root.title(
@@ -574,14 +591,6 @@ class DumEApp:
 
     # -- shared layout ------------------------------------------------
     @staticmethod
-    def _grid_field(parent, name: str, label: str, default: str,
-                    row: int, column: int, owner) -> None:
-        field = _Field(parent, label, default, pack=False)
-        field.grid(row=row, column=column, sticky="ew",
-                   padx=(0, UI_PAD_X), pady=UI_PAD_Y)
-        setattr(owner, name, field)
-
-    @staticmethod
     def _grid_joint_field(parent, name: str, label: str, default: str,
                           limits: tuple[float, float], row: int, column: int,
                           owner) -> None:
@@ -590,20 +599,6 @@ class DumEApp:
         field.grid(row=row, column=column, sticky="w",
                    padx=(0, UI_PAD_X), pady=(top, UI_PAD_Y))
         setattr(owner, name, field)
-
-    @staticmethod
-    def _grid_combo(parent, name: str, label: str, values, default: str,
-                    row: int, column: int, owner) -> None:
-        cell = ttk.Frame(parent)
-        cell.grid(row=row, column=column, sticky="ew",
-                  padx=(0, UI_PAD_X), pady=UI_PAD_Y)
-        ttk.Label(cell, text=label, width=18, anchor="w",
-                  font=UI_FONT).pack(side="left")
-        combo = ttk.Combobox(cell, values=values, width=10, state="readonly",
-                             font=UI_FONT)
-        combo.set(default)
-        combo.pack(side="left", fill="x", expand=True)
-        setattr(owner, name, combo)
 
     @staticmethod
     def _grid_compact_field(parent, name: str, label: str, default: str,
@@ -1079,8 +1074,9 @@ class DumEApp:
             status.set(message)
         self._refresh_keyboard_status()
         if show_error:
+            error_options: dict[str, Any] = {} if root is None else {"parent": root}
             messagebox.showerror(
-                "DUM-E keyboard", message or "Keyboard stopped", parent=root
+                "DUM-E keyboard", message or "Keyboard stopped", **error_options
             )
 
     def _schedule_keyboard(self) -> None:
@@ -1330,16 +1326,22 @@ class DumEApp:
         )
         return span(base) if base else None
 
-    def _ensure_view_limits(self, angles: JointAngles | None = None, target=None,
-                            opening: Optional[float] = None):
+    def _ensure_view_limits(
+        self,
+        angles: JointAngles | None = None,
+        target: CartesianPoint | None = None,
+        opening: Optional[float] = None,
+    ) -> Limits:
         """Create the persistent view box on first draw, preserving zoom."""
-        if self.view_limits is None:
+        if self.view_limits is None or self.base_view_limits is None:
             state = getattr(self, "state", DEFAULT_STATE)
             pose = angles or getattr(self, "_angles", None) or state_to_angles(state)
             base = self._limits_for_pose(pose, target, opening)
             self.base_view_limits = base
             self.view_limits = zoom_limits(base, self.zoom_factor)
-        return self.view_limits
+        limits = self.view_limits
+        assert limits is not None
+        return limits
 
     def _redraw_current_pose(self) -> None:
         """Apply a new zoom immediately without waiting for a new command."""
@@ -1360,22 +1362,28 @@ class DumEApp:
     def _zoom(self, factor: float) -> None:
         """Zoom the view about the arm origin, keeping the planes aligned."""
         self._ensure_view_limits()
-        candidate = zoom_within_bounds(
-            self.view_limits, self.base_view_limits, factor
-        )
+        current = self.view_limits
+        base = self.base_view_limits
+        if current is None or base is None:
+            return
+        candidate = zoom_within_bounds(current, base, factor)
         if candidate is None:
             return
         self.view_limits = candidate
         self.zoom_factor *= factor
-        if getattr(self, "_anim_base_limits", None) is not None:
-            self._anim_limits = zoom_limits(self._anim_base_limits, self.zoom_factor)
+        anim_base = getattr(self, "_anim_base_limits", None)
+        if anim_base is not None:
+            self._anim_limits = zoom_limits(anim_base, self.zoom_factor)
         self._redraw_current_pose()
 
     def _fit_view(self) -> None:
         """Restore the unzoomed view box."""
         self._ensure_view_limits()
+        base = self.base_view_limits
+        if base is None:
+            return
         self.zoom_factor = 1.0
-        self.view_limits = self.base_view_limits
+        self.view_limits = base
         if getattr(self, "_anim_base_limits", None) is not None:
             self._anim_limits = self._anim_base_limits
         self._redraw_current_pose()
@@ -1583,15 +1591,17 @@ def _new_canvas(figure, master):
 
 
 def _new_toolbar(canvas, master) -> None:
-    from matplotlib.backends.backend_tkagg import NavigationToolbar2Tk
+    # Matplotlib re-exports this at runtime, but Pyright only sees the private module.
+    from matplotlib.backends._backend_tk import NavigationToolbar2Tk
 
     NavigationToolbar2Tk(canvas, master).update()
 
 
-def main(config: RobotConfig = CONFIG) -> None:
+def main(config: ra.RobotConfig = CONFIG) -> None:
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="replace")
 
     import matplotlib
 

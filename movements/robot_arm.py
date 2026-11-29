@@ -34,7 +34,7 @@ import math
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Sequence, Tuple
+from typing import Dict, Sequence, Tuple, cast
 
 import numpy as np
 
@@ -468,7 +468,10 @@ def _gripper_pose(
     else:
         ref = (1.0, 0.0, 0.0)
     u0 = _cross3(ax, ref)
-    u0 = tuple(c / math.sqrt(sum(c * c for c in u0)) for c in u0)
+    u0 = cast(
+        Tuple[float, float, float],
+        tuple(c / math.sqrt(sum(c * c for c in u0)) for c in u0),
+    )
     v0 = _cross3(ax, u0)
     roll = math.radians(gripper_roll)
     u0, v0 = (
@@ -1445,7 +1448,9 @@ class RobotView:
                 (endpoint.x, endpoint.y, endpoint.z)[axis] * 1.04,
                 limits[axis],
             )
-            _set_text_position_3d(artist, coordinates)
+            _set_text_position_3d(
+                artist, cast(Tuple[float, float, float], tuple(coordinates))
+            )
 
     def _draw_grid_tick_labels(self, limits, grid_span: float | None = None) -> None:
         """Refresh the numeric grid labels so zoom level is visible."""
@@ -1697,7 +1702,7 @@ def plot_animation(
     # Whole-trajectory limits so the axes never re-scale while the arm moves.
     limits = animation_limits(poses, config, openings, target)
 
-    def draw_frame(k: int) -> Tuple[list, ...]:
+    def draw_frame(k: int) -> list:
         view.draw(poses[k], target, openings[k], limits)
         return list(ax.collections) + list(ax.lines)
 
@@ -1705,8 +1710,8 @@ def plot_animation(
                          blit=False, cache_frame_data=False, repeat=False)
     # Keep references so neither the animation nor its artists are collected
     # mid-play. ``plt.show()`` blocks until the window is closed.
-    fig._dume_anim = anim
-    fig._dume_view = view
+    setattr(fig, "_dume_anim", anim)
+    setattr(fig, "_dume_view", view)
     plt.show()
 
 

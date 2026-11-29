@@ -56,7 +56,7 @@ Run the tests:
 | `Q` / `E` | joint2 tilt + / − |
 | `Up` / `Down` | joint3 tilt + / − |
 | `Left` / `Right` | gripper roll − / + |
-| `Shift` / `Space` | gripper open / close (`1 → 0`) |
+| `Shift` / `V` | gripper open / close (`1 → 0`) |
 | `R` | reset to the pose captured at startup |
 | `H` | move smoothly to the default/home pose |
 | `P` | print the current pose once |

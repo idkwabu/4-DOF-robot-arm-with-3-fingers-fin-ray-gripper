@@ -103,10 +103,8 @@ def _load_tk_matplotlib():
     import matplotlib
 
     matplotlib.use("TkAgg")  # select the backend before importing its canvas
-    from matplotlib.backends.backend_tkagg import (
-        FigureCanvasTkAgg,
-        NavigationToolbar2Tk,
-    )
+    from matplotlib.backends._backend_tk import NavigationToolbar2Tk
+    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
     from matplotlib.figure import Figure
     from mpl_toolkits.mplot3d import Axes3D  # noqa: F401  (registers 3d)
 

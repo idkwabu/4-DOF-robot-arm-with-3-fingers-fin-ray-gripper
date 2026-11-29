@@ -1,0 +1,21 @@
+{
+  "pythonVersion": "3.13",
+  "extraPaths": [
+    "mind",
+    "movements",
+    "keyboard_control",
+    "."
+  ],
+  "include": [
+    "Dum-E.py",
+    "Dum-E-2finger.py",
+    "gui_widgets.py",
+    "view_limits.py",
+    "robot_contract.py",
+    "mind/mind.py",
+    "movements/robot_arm.py",
+    "movements/robot_arm_gui.py",
+    "keyboard_control/keyboard_control.py",
+    "keyboard_control/keyboard_gui.py"
+  ]
+}
