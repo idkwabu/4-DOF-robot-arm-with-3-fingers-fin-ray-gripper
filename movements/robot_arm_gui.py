@@ -32,6 +32,12 @@ from tkinter import messagebox, ttk
 from typing import Optional
 
 import robot_arm as ra  # also puts the repository root on sys.path
+from gui_animation import (  # noqa: E402
+    finish as _anim_finish_state,
+    prepare as _prepare_animation,
+    step as _anim_step_state,
+    stop as _anim_stop_state,
+)
 from gui_view import (  # noqa: E402
     ensure_view_limits as _ensure_view_limits_state,
     fit_view as _fit_view_state,
@@ -729,29 +735,14 @@ class RobotArmApp:
         keeps the same duration no matter how fast the canvas draws.
         """
         self._cancel_anim_job()
-        target_opening = self.cfg.gripper_opening if opening is None else opening
-        if from_opening is None:
-            from_opening = target_opening
-        start_angles = start if start is not None else (self._current_angles or goal)
-        self._anim_frames = ra.interpolate_joints(start_angles, goal)
-        self._anim_openings = ra.interpolate_opening(
-            from_opening, target_opening, len(self._anim_frames)
+        _prepare_animation(
+            self, goal, opening, target, from_opening, start,
+            interpolate_joints=ra.interpolate_joints,
+            interpolate_opening=ra.interpolate_opening,
+            limits_for_frames=lambda frames, openings, point: ra.animation_limits(
+                frames, self.cfg, openings, point
+            ),
         )
-        self._anim_base_limits = origin_centered_limits(
-            ra.animation_limits(
-                self._anim_frames, self.cfg, self._anim_openings, target
-            )
-        )
-        self._anim_limits = zoom_limits(self._anim_base_limits, self.zoom_factor)
-        if self.view_limits is None:
-            self.base_view_limits = self._anim_base_limits
-            self.view_limits = self._anim_limits
-        self._anim_idx = 0
-        self._anim_target = target
-        self._anim_opening = target_opening
-        self._anim_stop_requested = False
-        self._anim_start = time.perf_counter()
-        self._anim_tick = 1
         self.viz_anim_btn.configure(text="Stop")
         self.viz_plot_btn.configure(state="disabled")
         self._anim_step()
@@ -784,47 +775,18 @@ class RobotArmApp:
         self._start_animation(goal, opening, target, start_opening, start=start)
 
     def _anim_step(self) -> None:
-        if not self._anim_frames or self._anim_stop_requested:
-            self._anim_finish()
-            return
-        frame_count = len(self._anim_frames)
-        duration_ms = (frame_count - 1) * VIZ_ANIM_FRAME_MS
-        elapsed_ms = (time.perf_counter() - self._anim_start) * 1000.0
-        progress = min(1.0, elapsed_ms / duration_ms) if duration_ms > 0 else 1.0
-        index = min(int(progress * (frame_count - 1)), frame_count - 1)
-        self._anim_idx = index + 1
-        self._draw(self._anim_frames[index], self._anim_target,
-                   self._anim_openings[index], self._anim_limits)
-        if index >= frame_count - 1:
-            self._anim_finish()
-            return
-
-        # Aim at the next absolute tick, not "N ms after this draw finished".
-        self._anim_tick = max(self._anim_tick, index + 1)
-        next_at = self._anim_start + self._anim_tick * VIZ_ANIM_FRAME_MS / 1000.0
-        delay_ms = max(0.0, (next_at - time.perf_counter()) * 1000.0)
-        if self._anim_stop_requested:
-            return
-        try:
-            self._anim_job = self.root.after(int(delay_ms), self._anim_step)
-        except tk.TclError:
-            self._anim_finish()
+        _anim_step_state(
+            self,
+            draw_frame=lambda angles, opening, target, limits: self._draw(
+                angles, target, opening, limits
+            ),
+        )
 
     def _anim_stop(self) -> None:
-        self._anim_stop_requested = True
-        self._cancel_anim_job()
-        self._anim_finish()
+        _anim_stop_state(self)
 
     def _anim_finish(self) -> None:
-        self._anim_job = None
-        canvas = getattr(self, "canvas", None)
-        if canvas is not None:
-            canvas.draw_idle()
-        self.viz_anim_btn.configure(text="Animate")
-        self.viz_plot_btn.configure(state="normal")
-        if getattr(self, "_anim_base_limits", None) is not None:
-            self.base_view_limits = self._anim_base_limits
-            self.view_limits = self._anim_limits
+        _anim_finish_state(self, canvas_attr="canvas")
 
     def _goto_viz_angles(self, angles: ra.JointAngles, opening=None, target=None) -> None:
         # Switch to the Visualization tab, pre-fill the joint-angle panel and draw.

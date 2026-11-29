@@ -1,4 +1,4 @@
-"""Shared view-box helpers for the Tkinter arm simulators."""
+"""Shared view-box and pacing helpers for the Tkinter arm simulators."""
 
 from __future__ import annotations
 
@@ -12,6 +12,11 @@ ZOOM_OUT_FACTOR = 1.0 / ZOOM_IN_FACTOR
 MIN_ZOOM_FRACTION = 0.05
 MAX_ZOOM_FRACTION = 20.0
 GRID_STEP_MM = 300.0
+
+# Wall-clock paced animation: extra samples make motion smoother without
+# making the move longer. A slow redraw skips frames instead of stretching it.
+VIZ_ANIM_FRAMES = 60
+VIZ_ANIM_FRAME_MS = 16
 
 
 def zoom_limits(

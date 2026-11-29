@@ -45,6 +45,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from robot_contract import JOINT_LIMITS
 from view_limits import (
     GRID_STEP_MM,
+    VIZ_ANIM_FRAMES,
+    VIZ_ANIM_FRAME_MS,
     box_aspect_for_limits,
     grid_ticks as _world_grid_ticks,
 )
@@ -1473,12 +1475,6 @@ def _tube_segment_verts(
         quads.append(tuple(xyz(ring_a, j) for j in reversed(range(sides))))
         quads.append(tuple(xyz(ring_b, j) for j in range(sides)))
     return tuple(quads)
-
-
-# Wall-clock paced animation: extra samples make motion smoother without
-# making the move longer. A slow redraw skips frames instead of stretching it.
-VIZ_ANIM_FRAMES = 60
-VIZ_ANIM_FRAME_MS = 16
 
 
 def _set_equal_aspect(ax, points) -> None:

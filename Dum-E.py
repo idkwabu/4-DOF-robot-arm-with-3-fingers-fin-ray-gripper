@@ -111,6 +111,12 @@ from dume_compat import (  # noqa: E402
     inverse_kinematics,
     verify_fk_ik,
 )
+from gui_animation import (  # noqa: E402
+    finish as _anim_finish_state,
+    prepare as _prepare_animation,
+    step as _anim_step_state,
+    stop as _anim_stop_state,
+)
 from gui_view import (  # noqa: E402
     ensure_view_limits as _ensure_view_limits_state,
     fit_view as _fit_view_state,
@@ -1324,28 +1330,14 @@ class DumEApp:
         stale frames.
         """
         self._cancel_anim_job()
-        target_opening = self.cfg.gripper_opening if opening is None else opening
-        if from_opening is None:
-            from_opening = target_opening
-        start_angles = start if start is not None else (self._angles or goal)
-        self._anim_frames = interpolate_joints(start_angles, goal)
-        self._anim_openings = interpolate_opening(
-            from_opening, target_opening, len(self._anim_frames)
+        _prepare_animation(
+            self, goal, opening, target, from_opening, start,
+            interpolate_joints=interpolate_joints,
+            interpolate_opening=interpolate_opening,
+            limits_for_frames=lambda frames, openings, point: animation_limits(
+                frames, openings, point, self.cfg
+            ),
         )
-        self._anim_base_limits = origin_centered_limits(
-            animation_limits(
-                self._anim_frames, self._anim_openings, target, self.cfg
-            )
-        )
-        self._anim_limits = zoom_limits(self._anim_base_limits, self.zoom_factor)
-        if self.view_limits is None:
-            self.base_view_limits = self._anim_base_limits
-            self.view_limits = self._anim_limits
-        self._anim_idx = 0
-        self._anim_target = target
-        self._anim_stop_requested = False
-        self._anim_start = time.perf_counter()
-        self._anim_tick = 1
         self.viz_anim_btn.configure(text="Stop")
         self.viz_plot_btn.configure(state="disabled")
         self._anim_step()
@@ -1378,48 +1370,13 @@ class DumEApp:
         self._start_animation(goal, opening, target, start_opening, start=start)
 
     def _anim_step(self) -> None:
-        if not self._anim_frames or self._anim_stop_requested:
-            self._anim_finish()
-            return
-        frame_count = len(self._anim_frames)
-        duration_ms = (frame_count - 1) * VIZ_ANIM_FRAME_MS
-        elapsed_ms = (time.perf_counter() - self._anim_start) * 1000.0
-        progress = min(1.0, elapsed_ms / duration_ms) if duration_ms > 0 else 1.0
-        index = min(int(progress * (frame_count - 1)), frame_count - 1)
-        self._anim_idx = index + 1
-        self._draw(self._anim_frames[index], self._anim_openings[index],
-                   self._anim_target, self._anim_limits)
-        if index >= frame_count - 1:
-            self._anim_finish()
-            return
-
-        # Aim at the next absolute tick, not "N ms after this draw finished".
-        # A slow frame therefore costs a skipped frame, not a slower animation.
-        self._anim_tick = max(self._anim_tick, index + 1)
-        next_at = self._anim_start + self._anim_tick * VIZ_ANIM_FRAME_MS / 1000.0
-        delay_ms = max(0.0, (next_at - time.perf_counter()) * 1000.0)
-        if self._anim_stop_requested:
-            return
-        try:
-            self._anim_job = self.root.after(int(delay_ms), self._anim_step)
-        except tk.TclError:
-            self._anim_finish()
+        _anim_step_state(self)
 
     def _anim_stop(self) -> None:
-        self._anim_stop_requested = True
-        self._cancel_anim_job()
-        self._anim_finish()
+        _anim_stop_state(self)
 
     def _anim_finish(self) -> None:
-        self._anim_job = None
-        canvas = getattr(self, "viz_canvas", None)
-        if canvas is not None:
-            canvas.draw_idle()
-        self.viz_anim_btn.configure(text="Animate")
-        self.viz_plot_btn.configure(state="normal")
-        if getattr(self, "_anim_base_limits", None) is not None:
-            self.base_view_limits = self._anim_base_limits
-            self.view_limits = self._anim_limits
+        _anim_finish_state(self, canvas_attr="viz_canvas")
 
     def _goto_viz_angles(self, angles: JointAngles, opening=None, target=None,
                          animate: bool = False, from_opening=None) -> None:
