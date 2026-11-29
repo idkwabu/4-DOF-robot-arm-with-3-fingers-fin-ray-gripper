@@ -55,7 +55,7 @@ Direction table
     middle / center      turn     90   -       -       -       -
     up-middle            move     90    60    -30       0      -
     down-middle          move     90    60    -90     -60      -
-    home                 home     90    90    -60     -60      0   gripper 0.5
+    home                 home     90   120   -105     -75      0   gripper 0.5
     stop / status / help -        -      -      -       -       -       -
 
 A plain turn swings 45 degrees off the middle, and a diagonal turns exactly as
