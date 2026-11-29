@@ -32,6 +32,13 @@ from tkinter import messagebox, ttk
 from typing import Optional
 
 import robot_arm as ra  # also puts the repository root on sys.path
+from gui_view import (  # noqa: E402
+    ensure_view_limits as _ensure_view_limits_state,
+    fit_view as _fit_view_state,
+    grid_span as _grid_span_state,
+    on_mouse_wheel as _on_mouse_wheel_event,
+    zoom_by as _zoom_by,
+)
 from gui_widgets import (
     UI_FONT,
     UI_PAD_X,
@@ -595,24 +602,15 @@ class RobotArmApp:
 
     def _grid_span(self):
         """Unzoomed view span that fixes grid spacing and guide lengths."""
-        base = (
-            getattr(self, "_anim_base_limits", None)
-            or getattr(self, "base_view_limits", None)
-        )
-        return span(base) if base else None
+        return _grid_span_state(self)
 
     def _ensure_view_limits(
         self, angles=None, target=None, opening=None
     ) -> Limits:
         """Create the persistent view box on first draw, preserving zoom."""
-        if self.view_limits is None or self.base_view_limits is None:
-            pose = angles or getattr(self, "_current_angles", None) or ra.HOME_ANGLES
-            base = self._limits_for_pose(pose, target, opening)
-            self.base_view_limits = base
-            self.view_limits = zoom_limits(base, self.zoom_factor)
-        limits = self.view_limits
-        assert limits is not None
-        return limits
+        return _ensure_view_limits_state(
+            self, self._limits_for_pose, ra.HOME_ANGLES, angles, target, opening
+        )
 
     def _redraw_current_pose(self) -> None:
         """Apply a new zoom immediately without waiting for the next command."""
@@ -629,36 +627,15 @@ class RobotArmApp:
         )
 
     def _on_mouse_wheel(self, event: tk.Event) -> None:
-        if event.delta > 0:
-            self._zoom(ZOOM_IN_FACTOR)
-        elif event.delta < 0:
-            self._zoom(ZOOM_OUT_FACTOR)
+        _on_mouse_wheel_event(event, self._zoom)
 
     def _zoom(self, factor: float) -> None:
         """Zoom the view about the arm origin, so the grid planes stay aligned."""
-        self._ensure_view_limits()
-        current = self.view_limits
-        base = self.base_view_limits
-        if current is None or base is None:
-            return
-        candidate = zoom_within_bounds(current, base, factor)
-        if candidate is None:
-            return
-        self.view_limits = candidate
-        self.zoom_factor *= factor
-        anim_base = getattr(self, "_anim_base_limits", None)
-        if anim_base is not None:
-            self._anim_limits = zoom_limits(anim_base, self.zoom_factor)
-        self._redraw_current_pose()
+        _zoom_by(self, factor)
 
     def _fit_view(self) -> None:
         """Restore the unzoomed view box."""
-        self._ensure_view_limits()
-        self.zoom_factor = 1.0
-        self.view_limits = self.base_view_limits
-        if getattr(self, "_anim_base_limits", None) is not None:
-            self._anim_limits = self._anim_base_limits
-        self._redraw_current_pose()
+        _fit_view_state(self)
 
     def _resolve_viz_pose(self):
         """Turn the Visualization panels into (angles, target, opening).

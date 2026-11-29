@@ -28,6 +28,7 @@ for _path in (REPO_ROOT, MOVEMENTS_DIR):
 
 import keyboard_control as kc  # noqa: E402
 import robot_arm as ra  # noqa: E402
+from gui_view import on_mouse_wheel as _on_mouse_wheel_event  # noqa: E402
 from gui_widgets import load_tk_matplotlib as _load_tk_matplotlib  # noqa: E402
 from state_utils import state_to_angles  # noqa: E402
 from view_limits import (  # noqa: E402
@@ -267,10 +268,7 @@ class KeyboardSimulator:
         self.root.destroy()
 
     def _on_mouse_wheel(self, event: tk.Event) -> None:
-        if event.delta > 0:
-            self._zoom(ZOOM_IN_FACTOR)
-        elif event.delta < 0:
-            self._zoom(ZOOM_OUT_FACTOR)
+        _on_mouse_wheel_event(event, self._zoom)
 
     def _zoom(self, factor: float) -> None:
         candidate = zoom_within_bounds(self.view_limits, self.base_limits, factor)

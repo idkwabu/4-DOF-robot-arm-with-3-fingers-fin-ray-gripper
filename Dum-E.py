@@ -111,6 +111,13 @@ from dume_compat import (  # noqa: E402
     inverse_kinematics,
     verify_fk_ik,
 )
+from gui_view import (  # noqa: E402
+    ensure_view_limits as _ensure_view_limits_state,
+    fit_view as _fit_view_state,
+    grid_span as _grid_span_state,
+    on_mouse_wheel as _on_mouse_wheel_event,
+    zoom_by as _zoom_by,
+)
 from state_utils import state_to_angles  # noqa: E402
 
 DEFAULT_STATE = brain.DEFAULT_STATE
@@ -1232,11 +1239,7 @@ class DumEApp:
 
     def _grid_span(self) -> Optional[float]:
         """Unzoomed view span that fixes grid spacing and guide lengths."""
-        base = (
-            getattr(self, "_anim_base_limits", None)
-            or getattr(self, "base_view_limits", None)
-        )
-        return span(base) if base else None
+        return _grid_span_state(self)
 
     def _ensure_view_limits(
         self,
@@ -1245,15 +1248,10 @@ class DumEApp:
         opening: Optional[float] = None,
     ) -> Limits:
         """Create the persistent view box on first draw, preserving zoom."""
-        if self.view_limits is None or self.base_view_limits is None:
-            state = getattr(self, "state", DEFAULT_STATE)
-            pose = angles or getattr(self, "_angles", None) or state_to_angles(state)
-            base = self._limits_for_pose(pose, target, opening)
-            self.base_view_limits = base
-            self.view_limits = zoom_limits(base, self.zoom_factor)
-        limits = self.view_limits
-        assert limits is not None
-        return limits
+        return _ensure_view_limits_state(
+            self, self._limits_for_pose, state_to_angles(DEFAULT_STATE),
+            angles, target, opening,
+        )
 
     def _redraw_current_pose(self) -> None:
         """Apply a new zoom immediately without waiting for a new command."""
@@ -1266,39 +1264,15 @@ class DumEApp:
         self._draw(angles, getattr(self, "_opening", None), None)
 
     def _on_mouse_wheel(self, event: tk.Event) -> None:
-        if event.delta > 0:
-            self._zoom(ZOOM_IN_FACTOR)
-        elif event.delta < 0:
-            self._zoom(ZOOM_OUT_FACTOR)
+        _on_mouse_wheel_event(event, self._zoom)
 
     def _zoom(self, factor: float) -> None:
         """Zoom the view about the arm origin, keeping the planes aligned."""
-        self._ensure_view_limits()
-        current = self.view_limits
-        base = self.base_view_limits
-        if current is None or base is None:
-            return
-        candidate = zoom_within_bounds(current, base, factor)
-        if candidate is None:
-            return
-        self.view_limits = candidate
-        self.zoom_factor *= factor
-        anim_base = getattr(self, "_anim_base_limits", None)
-        if anim_base is not None:
-            self._anim_limits = zoom_limits(anim_base, self.zoom_factor)
-        self._redraw_current_pose()
+        _zoom_by(self, factor)
 
     def _fit_view(self) -> None:
         """Restore the unzoomed view box."""
-        self._ensure_view_limits()
-        base = self.base_view_limits
-        if base is None:
-            return
-        self.zoom_factor = 1.0
-        self.view_limits = base
-        if getattr(self, "_anim_base_limits", None) is not None:
-            self._anim_limits = self._anim_base_limits
-        self._redraw_current_pose()
+        _fit_view_state(self)
 
     def _do_viz_plot(self) -> None:
         _pause_keyboard(self)
