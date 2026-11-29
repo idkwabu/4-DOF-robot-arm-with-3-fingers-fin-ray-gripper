@@ -959,8 +959,8 @@ mandatory: every non-Home pose satisfies
 95–620 mm annulus. A direct down hover is only valid to 507.54 mm at 190 mm
 height, so far picks hover at 500 mm along the same azimuth and descend
 diagonally to the exact grasp point with the tool still vertical. The grasp
-itself reaches to 625.60 mm for a 40 mm ball. Runs use 110 frames (~1.8 s) with
-mirroring off, or 220 frames (~3.5 s) with mirroring on to keep the 0.2 s servo
+itself reaches to 625.60 mm for a 40 mm ball. Runs use 228 frames (~3.6 s) with
+mirroring off, or 328 frames (~5.2 s) with mirroring on to keep the 0.2 s servo
 settle time. Full derivations are in
 `pick_place_demo/pick_place_calculations.md`.
 
@@ -1003,7 +1003,7 @@ committed scripts — the rest were run ad hoc and are not in the repository.
 | Check | Where it lives | Result |
 |---|---|---|
 | Resolver suite | `mind/test_resolver.py` | **736 checks, 0 failed** |
-| Unittest suites | root / `movements` / `pick_place_demo` / `mind` | **31 + 40 + 59 + 44 passed, 0 failed** |
+| Unittest suites | root / `movements` / `pick_place_demo` / `mind` | **31 + 40 + 60 + 44 passed, 0 failed** |
 | FK -> IK -> FK round-trip | `robot_arm.verify_fk_ik()` | **40 / 40** at 0.000000 mm |
 | Dataset prompt staleness | `mind/verify_model.py` | **0 stale rows** of 1716 |
 | End-to-end pipeline | `mind/verify_model.py` | **1679 / 1681** = 99.9% |

@@ -50,10 +50,11 @@ ZONES = (pp.DROP_ZONE,)  # Only the green drop tray is a drawn region.
 HOME_OPENING = pp.HOME_OPENING
 RANDOM_INSET_MM = 5.0
 
-# Simulation-only runs do not need samples for a servo to follow.  Twelve eased
-# samples per move is smooth enough at 16 ms and keeps a ten-pose run near 2 s.
-PICK_PLACE_FRAMES_PER_MOVE = 12
-FAST_DWELL_FRAMES = 1
+# Simulation-only runs do not need samples for a servo to follow.  Twenty-four
+# eased samples per move give about 0.37 s per transition at 16 ms; two arrival
+# frames let each waypoint read clearly without returning to the old 10 s run.
+PICK_PLACE_FRAMES_PER_MOVE = 24
+FAST_DWELL_FRAMES = 2
 # Keep the original 0.2 s settle time when mirroring to hardware.
 SERVO_DWELL_FRAMES = max(
     1, round(pp.SERVO_DWELL_S * 1000.0 / ra.VIZ_ANIM_FRAME_MS)

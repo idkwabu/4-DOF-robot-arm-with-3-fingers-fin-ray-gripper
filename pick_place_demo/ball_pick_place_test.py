@@ -1103,6 +1103,11 @@ class SharedControllerTests(unittest.TestCase):
             gui.ROOT_STATE_FILE, PROJECT_ROOT / "robot_state.json"
         )
 
+    def test_animation_timing_uses_balanced_pacing(self) -> None:
+        self.assertEqual(gui.PICK_PLACE_FRAMES_PER_MOVE, 24)
+        self.assertEqual(gui.FAST_DWELL_FRAMES, 2)
+        self.assertEqual(gui.SERVO_DWELL_FRAMES, 12)
+
     def test_animation_timing_follows_the_mirror_checkbox(self) -> None:
         controller, _, _, _, _ = self.make_controller()
         controller.mirror_var.set(False)
@@ -1126,6 +1131,7 @@ class SharedControllerTests(unittest.TestCase):
             1 + 10 * gui.FAST_DWELL_FRAMES
             + 9 * (gui.PICK_PLACE_FRAMES_PER_MOVE - 1)
         )
+        self.assertEqual(expected, 228)
         self.assertEqual(len(controller.frames), expected)
         self.assertEqual(
             sum(frame.pose is not None for frame in controller.frames), 10
@@ -1139,6 +1145,7 @@ class SharedControllerTests(unittest.TestCase):
             1 + 10 * gui.SERVO_DWELL_FRAMES
             + 9 * (gui.PICK_PLACE_FRAMES_PER_MOVE - 1)
         )
+        self.assertEqual(expected, 328)
         self.assertEqual(len(controller.frames), expected)
 
     def test_slow_redraw_does_not_add_a_full_frame_interval(self) -> None:

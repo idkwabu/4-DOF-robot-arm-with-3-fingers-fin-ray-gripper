@@ -423,8 +423,9 @@ frames = 1 + 10 * dwell_frames + 9 * (frames_per_move - 1)
 | Run | Frames/move | Dwell/waypoint | Frames | Ideal 16 ms time |
 |---|---:|---:|---:|---:|
 | Old default | 60 | 12 | 652 | ~10.4 s |
-| Fast, mirror off | 12 | 1 | 110 | ~1.8 s |
-| Servo-safe, mirror on | 12 | 12 | 220 | ~3.5 s |
+| Previous fast setting | 12 | 1 | 110 | ~1.8 s |
+| Balanced, mirror off | 24 | 2 | 228 | ~3.6 s |
+| Servo-safe, mirror on | 24 | 12 | 328 | ~5.2 s |
 
 The controller schedules each tick against an absolute cadence. If a redraw
 takes longer than 16 ms, the next timer delay shrinks instead of stacking
@@ -451,6 +452,7 @@ The pick-place tests check:
 - ten-waypoint order and phases,
 - shared hover height,
 - exact six-key state writes,
+- balanced frame counts (228 fast, 328 mirrored),
 - spawn XY preservation and drop/radius reroll on `Run sequence`,
 - `auto` and `down` annulus sizes,
 - inward hover backoff and exact far grasp in down mode,
