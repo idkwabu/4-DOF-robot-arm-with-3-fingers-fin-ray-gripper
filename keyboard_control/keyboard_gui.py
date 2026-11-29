@@ -29,6 +29,17 @@ for _path in (REPO_ROOT, MOVEMENTS_DIR):
 import keyboard_control as kc  # noqa: E402
 import robot_arm as ra  # noqa: E402
 from gui_view import on_mouse_wheel as _on_mouse_wheel_event  # noqa: E402
+from keyboard_gui_support import (  # noqa: E402
+    bind_root_keys as _bind_root_keys,
+    cancel_after as _cancel_after,
+    clear_keys as _clear_keys,
+    key_press as _key_press,
+    key_release as _key_release,
+    mode_text as _mode_text,
+    pose_write_status as _pose_write_status,
+    schedule_after as _schedule_after,
+    tick_delta as _tick_delta,
+)
 from gui_widgets import load_tk_matplotlib as _load_tk_matplotlib  # noqa: E402
 from state_utils import state_to_angles  # noqa: E402
 from view_limits import (  # noqa: E402
@@ -233,34 +244,20 @@ class KeyboardSimulator:
         ).pack(anchor="nw")
 
     def _bind_keys(self) -> None:
-        self.root.bind("<KeyPress>", self._on_key_press)
-        self.root.bind("<KeyRelease>", self._on_key_release)
-        self.root.bind("<FocusOut>", self._on_focus_out)
-        self.root.bind("<Unmap>", self._on_focus_out)
-        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        _bind_root_keys(
+            self.root, self._on_key_press, self._on_key_release,
+            self._on_focus_out, self._on_close,
+        )
 
     def _on_key_press(self, event: tk.Event) -> Optional[str]:
-        key = normalize_keysym(event.keysym)
-        if key is None:
-            return None
-        self.held.add(key)
-        if key in SCROLL_KEYS:
-            return "break"
-        return None
+        return _key_press(event.keysym, self.held)
 
     def _on_key_release(self, event: tk.Event) -> Optional[str]:
-        key = normalize_keysym(event.keysym)
-        if key is None:
-            return None
-        self.held.discard(key)
-        if key in SCROLL_KEYS:
-            return "break"
-        return None
+        return _key_release(event.keysym, self.held)
 
     def _on_focus_out(self, event: Optional[tk.Event] = None) -> None:
         # Avoid a stuck jog if the user alt-tabs while a key is down.
-        self.held.clear()
-        self.controller.clear_edges()
+        _clear_keys(self.held, self.controller)
         self.active_var.set("-")
 
     def _on_close(self) -> None:
@@ -291,18 +288,12 @@ class KeyboardSimulator:
         self._refresh()
 
     def _schedule(self) -> None:
-        if self.after_id is not None or not self.running:
-            return
-        delay = max(1, int(self.settings.poll * 1000))
-        self.after_id = self.root.after(delay, self._tick)
+        self.after_id = _schedule_after(
+            self.root, self.after_id, self.running, self.settings.poll, self._tick
+        )
 
     def _cancel_schedule(self) -> None:
-        if self.after_id is None:
-            return
-        try:
-            self.root.after_cancel(self.after_id)
-        except tk.TclError:
-            pass
+        _cancel_after(self.root, self.after_id)
         self.after_id = None
 
     def _tick(self) -> None:
@@ -310,30 +301,17 @@ class KeyboardSimulator:
         if not self.running:
             return
 
-        now = time.perf_counter()
-        dt = min(now - self.last_tick, 0.25)
-        self.last_tick = now
-
+        dt, self.last_tick = _tick_delta(self.last_tick)
         if not self.controller.tick(dt):
             self._stop("Stopped by keyboard. Last written pose kept.")
             return
 
-        changed = (
-            self.controller.last_written is None
-            or kc.pose_changed(self.controller.pose, self.controller.last_written)
-        )
-        if changed and not self.settings.dry_run:
-            try:
-                kc.write_state_files(
-                    self.controller.pose, self.settings.state, self.settings.mirror
-                )
-            except (OSError, RuntimeError) as error:
-                self._stop(f"Write failed: {error}", show_error=True)
-                return
-            self.controller.last_written = dict(self.controller.pose)
-            self.status_var.set(
-                f"Wrote {self.settings.state.name} at {time.strftime('%H:%M:%S')}"
-            )
+        message, failed = _pose_write_status(self.controller, self.settings)
+        if failed:
+            self._stop(message or "Write failed", show_error=True)
+            return
+        if message is not None:
+            self.status_var.set(message)
 
         self._refresh()
         self._schedule()
@@ -343,12 +321,11 @@ class KeyboardSimulator:
             value.set(f"{self.controller.pose[joint]:7.2f}")
         self.active_var.set(", ".join(sorted(self.held)) or "-")
 
-        mode = "RUNNING" if self.running else "STOPPED"
-        if self.controller.home_target is not None:
-            mode += "  HOME"
-        if self.settings.dry_run:
-            mode += "  DRY"
-        self.mode_var.set(mode)
+        self.mode_var.set(
+            _mode_text(
+                self.running, self.controller.home_target, self.settings.dry_run
+            )
+        )
 
         if self.view is not None and self.canvas is not None:
             self.view.draw(
@@ -369,8 +346,7 @@ class KeyboardSimulator:
         if self.running:
             return
         self.running = True
-        self.held.clear()
-        self.controller.clear_edges()
+        _clear_keys(self.held, self.controller)
         self.last_tick = time.perf_counter()
         if self.run_button is not None:
             self.run_button.configure(text="Stop")
@@ -380,8 +356,7 @@ class KeyboardSimulator:
 
     def _stop(self, message: str, show_error: bool = False) -> None:
         self.running = False
-        self.held.clear()
-        self.controller.clear_edges()
+        _clear_keys(self.held, self.controller)
         self._cancel_schedule()
         if self.run_button is not None:
             self.run_button.configure(text="Start")

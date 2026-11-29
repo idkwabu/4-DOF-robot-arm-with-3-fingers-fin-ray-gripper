@@ -230,6 +230,9 @@ Dum-E.py     mind/mind.py          <- language layer
 | `gui_widgets.py` | Shared Tk widgets, aligned grid builders, joint-value panels and lazy Tk/Matplotlib canvas setup used by the desktop apps. |
 | `movements/robot_arm_gui.py` | Tkinter + Matplotlib control panel for the above. |
 | `movements/robot_arm_2finger_gui.py` | Alternate kinematics GUI with two symmetric fingers; reuses the same arm model and dimensions. |
+| `keyboard_control/keyboard_control.py` | Shared held-key jog controller and state-file writer. |
+| `keyboard_control/keyboard_gui.py` | Tkinter keyboard simulator using the shared renderer and view helpers. |
+| `keyboard_control/keyboard_gui_support.py` | Shared key bindings, held-key handling, run-state text, poll scheduling and pose-write gate. |
 
 ### Composition instead of duplication
 
@@ -237,7 +240,7 @@ Dum-E.py     mind/mind.py          <- language layer
 parser, resolver, state files and model loader; `movements/robot_arm.py` owns the kinematics,
 animation interpolation and 3-D renderer; `movements/pick_place.py` owns the pure sequence;
 `pick_place_demo/pick_place_gui.py` owns the shared pick-place controller; `keyboard_control/` owns continuous
-jogging; `view_limits.py` owns the origin-anchored zoom and shared pacing constants;
+jogging and its shared Tk glue; `view_limits.py` owns the origin-anchored zoom and shared pacing constants;
 `gui_view.py` owns the view-box transitions; `gui_animation.py` owns the wall-clock frame
 scheduler; `gui_widgets.py` owns the Tk widgets, aligned input grids and Matplotlib canvas
 setup; `state_utils.py` owns both directions of the six-key state mapping; `state_io.py` owns

@@ -70,6 +70,17 @@ for _directory in (BASE_DIR, MIND_DIR, MOVEMENTS_DIR, KEYBOARD_DIR):
 import mind as brain  # noqa: E402
 import robot_arm as ra  # noqa: E402
 import keyboard_control as kc  # noqa: E402
+from keyboard_gui_support import (  # noqa: E402
+    cancel_after as _cancel_after,
+    clear_keys as _clear_keys,
+    focus_is_text_entry as _focus_is_text_entry_state,
+    key_press as _key_press_state,
+    key_release as _key_release_state,
+    mode_text as _mode_text,
+    pose_write_status as _pose_write_status,
+    schedule_after as _schedule_after,
+    tick_delta as _tick_delta,
+)
 from pick_place_demo import pick_place_gui as pick_gui  # noqa: E402
 from gui_widgets import (  # noqa: E402
     UI_FONT,
@@ -866,48 +877,26 @@ class DumEApp:
     @staticmethod
     def _focus_is_text_entry(widget) -> bool:
         """True when keys belong to a text/entry widget, not the arm."""
-        if widget is None:
-            return False
-        try:
-            element_class = widget.winfo_class()
-        except (AttributeError, tk.TclError):
-            return False
-        return element_class in {
-            "Text", "Entry", "TEntry", "Spinbox", "TSpinbox", "TCombobox",
-        }
+        return _focus_is_text_entry_state(widget)
 
     def _on_key_press(self, event: tk.Event) -> Optional[str]:
-        if self.viz_mode.get() != "keyboard" or not self.keyboard_running:
-            return None
-        if self._focus_is_text_entry(event.widget):
-            return None
-        key = kc.normalize_keysym(event.keysym)
-        if key is None:
-            return None
-        self.keyboard_held.add(key)
-        if key in kc.SCROLL_KEYS:
-            return "break"
-        return None
+        return _key_press_state(
+            event.keysym, self.keyboard_held,
+            enabled=(
+                self.viz_mode.get() == "keyboard" and self.keyboard_running
+            ),
+            in_text_entry=self._focus_is_text_entry(event.widget),
+        )
 
     def _on_key_release(self, event: tk.Event) -> Optional[str]:
-        if self.viz_mode.get() != "keyboard":
-            return None
-        key = kc.normalize_keysym(event.keysym)
-        if key is None:
-            return None
-        # Always discard, even if focus moved into a text field mid-hold.
-        self.keyboard_held.discard(key)
-        if (
-            key in kc.SCROLL_KEYS
-            and not self._focus_is_text_entry(event.widget)
-        ):
-            return "break"
-        return None
+        return _key_release_state(
+            event.keysym, self.keyboard_held,
+            enabled=self.viz_mode.get() == "keyboard",
+            in_text_entry=self._focus_is_text_entry(event.widget),
+        )
 
     def _on_focus_out(self, event: Optional[tk.Event] = None) -> None:
-        self.keyboard_held.clear()
-        if hasattr(self.keyboard, "clear_edges"):
-            self.keyboard.clear_edges()
+        _clear_keys(self.keyboard_held, self.keyboard)
         self._refresh_keyboard_status()
 
     def _refresh_keyboard_status(self) -> None:
@@ -920,14 +909,14 @@ class DumEApp:
             keys_var.set(", ".join(sorted(held)) or "-")
         mode_var = getattr(self, "keyboard_mode_var", None)
         if mode_var is not None:
-            running = bool(getattr(self, "keyboard_running", False))
-            mode = "RUNNING" if running else "STOPPED"
-            if getattr(controller, "home_target", None) is not None:
-                mode += "  HOME"
             settings = getattr(self, "keyboard_settings", None)
-            if settings is not None and settings.dry_run:
-                mode += "  DRY"
-            mode_var.set(mode)
+            mode_var.set(
+                _mode_text(
+                    bool(getattr(self, "keyboard_running", False)),
+                    getattr(controller, "home_target", None),
+                    settings is not None and settings.dry_run,
+                )
+            )
 
     def _refresh_keyboard_pose(self) -> None:
         self.state = dict(self.keyboard.pose)
@@ -957,8 +946,7 @@ class DumEApp:
             return
         self._prepare_keyboard()
         self.keyboard_running = True
-        self.keyboard_held.clear()
-        self.keyboard.clear_edges()
+        _clear_keys(self.keyboard_held, self.keyboard)
         self.keyboard_last_tick = time.perf_counter()
         button = getattr(self, "keyboard_run_btn", None)
         if button is not None:
@@ -980,17 +968,12 @@ class DumEApp:
         job = getattr(self, "keyboard_job", None)
         root = getattr(self, "root", None)
         if job is not None and root is not None:
-            try:
-                root.after_cancel(job)
-            except tk.TclError:
-                pass
+            _cancel_after(root, job)
             self.keyboard_job = None
         self.keyboard_running = False
         held = getattr(self, "keyboard_held", None)
         if held is not None:
-            held.clear()
-        if hasattr(controller, "clear_edges"):
-            controller.clear_edges()
+            _clear_keys(held, controller)
         button = getattr(self, "keyboard_run_btn", None)
         if button is not None:
             button.configure(text="Start")
@@ -1005,36 +988,25 @@ class DumEApp:
             )
 
     def _schedule_keyboard(self) -> None:
-        if self.keyboard_job is not None or not self.keyboard_running:
-            return
-        delay = max(1, int(self.keyboard_settings.poll * 1000))
-        self.keyboard_job = self.root.after(delay, self._keyboard_tick)
+        self.keyboard_job = _schedule_after(
+            self.root, self.keyboard_job, self.keyboard_running,
+            self.keyboard_settings.poll, self._keyboard_tick,
+        )
 
     def _keyboard_tick(self) -> None:
         self.keyboard_job = None
         if not self.keyboard_running or self.viz_mode.get() != "keyboard":
             return
-        now = time.perf_counter()
-        dt = min(now - self.keyboard_last_tick, 0.25)
-        self.keyboard_last_tick = now
+        dt, self.keyboard_last_tick = _tick_delta(self.keyboard_last_tick)
         if not self.keyboard.tick(dt):
             self._stop_keyboard("Stopped by keyboard. Last written pose kept.")
             return
-        changed = (
-            self.keyboard.last_written is None
-            or kc.pose_changed(self.keyboard.pose, self.keyboard.last_written)
+        message, failed = _pose_write_status(
+            self.keyboard, self.keyboard_settings
         )
-        if changed and not self.keyboard_settings.dry_run:
-            try:
-                kc.write_state_files(
-                    self.keyboard.pose,
-                    self.keyboard_settings.state,
-                    self.keyboard_settings.mirror,
-                )
-            except (OSError, RuntimeError) as error:
-                self._stop_keyboard(f"Write failed: {error}", show_error=True)
-                return
-            self.keyboard.last_written = dict(self.keyboard.pose)
+        if failed:
+            self._stop_keyboard(message or "Write failed", show_error=True)
+            return
         self._refresh_keyboard_pose()
         self._refresh_keyboard_status()
         self._schedule_keyboard()

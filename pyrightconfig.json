@@ -41,6 +41,7 @@
     "pick_place_demo/pick_place_gui.py",
     "keyboard_control/keyboard_control.py",
     "keyboard_control/keyboard_gui.py",
+    "keyboard_control/keyboard_gui_support.py",
     "keyboard_control/test_keyboard_control.py",
     "keyboard_control/test_keyboard_gui.py"
   ]
