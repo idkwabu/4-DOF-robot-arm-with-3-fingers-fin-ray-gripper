@@ -283,7 +283,7 @@ class ControllerActionTests(unittest.TestCase):
         )
         return controller
 
-    def test_reset_restores_startup_pose(self):
+    def test_reset_restores_default_pose(self):
         with tempfile.TemporaryDirectory() as directory:
             controller = self.make_controller(directory, base=45)
             controller.tick(0.2, frozenset({"D"}))
@@ -291,7 +291,7 @@ class ControllerActionTests(unittest.TestCase):
 
             controller.reset()
 
-            self.assertEqual(controller.pose["base"], 45)
+            self.assertEqual(controller.pose, kc.DEFAULT_STATE)
             self.assertIsNone(controller.home_target)
 
     def test_go_home_sets_a_smooth_target(self):

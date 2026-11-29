@@ -468,7 +468,11 @@ class DumERuntimeTests(unittest.TestCase):
         self.assertEqual(calls, ["persist", "draw"])
 
     def test_auto_ik_keeps_the_requested_elbow_branch(self):
-        target = dume.forward_kinematics(dume.HOME_ANGLES)
+        # Use a pose with two valid elbow branches.  The remembered home pose is
+        # configurable, so it is not a stable branch-selection fixture.
+        target = dume.forward_kinematics(
+            dume.JointAngles(0.0, 90.0, 0.0, -60.0)
+        )
         for branch, expected_sign in ((True, -1), (False, 1)):
             result = dume.inverse_kinematics(
                 target.x, target.y, target.z, joint2_up=branch, joint3="auto"
@@ -811,7 +815,7 @@ class KeyboardModeTests(unittest.TestCase):
             self.assertFalse(app.keyboard_running)
             self.assertEqual(app.root.cancelled, ["job"])
 
-    def test_reset_button_restores_the_startup_pose(self):
+    def test_reset_button_restores_the_default_pose(self):
         with tempfile.TemporaryDirectory() as directory:
             app, draws, _ = self.make_app(directory)
             app.keyboard.pose["base"] = 45.0

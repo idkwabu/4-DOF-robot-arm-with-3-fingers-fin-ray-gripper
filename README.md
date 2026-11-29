@@ -405,7 +405,7 @@ JOINT_RANGES = {
 }
 
 DEFAULT_STATE = {
-    "base": 90, "joint1": 90, "joint2": -60, "joint3": -60,
+    "base": 90, "joint1": 120, "joint2": -105, "joint3": -75,
     "gripper_roll": 0, "gripper": 0.5,
 }
 MIDDLE_BASE = 90
@@ -872,9 +872,10 @@ The output contract, written by `save_command()`. Seven keys, always all seven, 
   "action": "home",
   "direction": "default",
   "base": 90,
-  "joint1": 90,
-  "joint2": -60,
-  "joint3": -30,
+  "joint1": 120,
+  "joint2": -105,
+  "joint3": -75,
+  "gripper_roll": 0,
   "gripper": 0.5
 }
 ```
@@ -891,9 +892,9 @@ The remembered pose, per joint:
 ```json
 {
   "base": 90,
-  "joint1": 90,
-  "joint2": -60,
-  "joint3": -60,
+  "joint1": 120,
+  "joint2": -105,
+  "joint3": -75,
   "gripper_roll": 0,
   "gripper": 0.5
 }

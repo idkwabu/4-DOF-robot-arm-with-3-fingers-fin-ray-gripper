@@ -57,10 +57,7 @@ from pick_place_demo import ball_pick_place_demo as app
 from pick_place_demo import pick_place_gui as gui
 
 CONFIG = ra.DEFAULT_CONFIG
-HOME_STATE = {
-    "base": 90, "joint1": 90, "joint2": -60,
-    "joint3": -60, "gripper_roll": 0,
-}
+HOME_STATE = dict(gui.HOME_STATE)
 HOME = ra.JointAngles(
     HOME_STATE["base"], HOME_STATE["joint1"], HOME_STATE["joint2"],
     HOME_STATE["joint3"], HOME_STATE["gripper_roll"],

@@ -44,9 +44,9 @@ JOINT_RANGES: Dict[str, tuple[float, float]] = {
 }
 DEFAULT_STATE: Dict[str, float] = {
     "base": 90.0,
-    "joint1": 90.0,
-    "joint2": -60.0,
-    "joint3": -60.0,
+    "joint1": 120.0,
+    "joint2": -105.0,
+    "joint3": -75.0,
     "gripper_roll": 0.0,
     "gripper": 0.5,
 }
@@ -288,8 +288,8 @@ class KeyboardController:
             self.home_target = None
 
     def reset(self) -> None:
-        """Immediately restore the pose captured at startup."""
-        self.pose = dict(self.startup_pose)
+        """Immediately restore the default/home pose."""
+        self.pose = dict(DEFAULT_STATE)
         self.home_target = None
 
     def go_home(self) -> None:
@@ -338,7 +338,7 @@ Controls:
   Up / Down      joint3 tilt + / -
   Left / Right   gripper roll - / +
   Shift / V      gripper open / close (0 -> 1)
-  R              reset to the pose captured at startup
+  R              reset immediately to the default/home pose
   H              move smoothly to the default/home pose
   P              print the current pose once
   Esc / Ctrl+C   stop and exit

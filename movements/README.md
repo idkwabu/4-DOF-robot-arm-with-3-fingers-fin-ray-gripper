@@ -1247,7 +1247,7 @@ wrist limit, leaving a 56.93 mm inner bound there.
   function accepts a `config=` argument.
 - **Where does an animation start from?** From the last pose that was drawn.
   In the CLI that is whatever option `1`/`4`/`5` or the previous animation
-  ended at (initially `HOME_ANGLES = (0, 90, 0)`); in the GUI it is the
+  ended at (initially `HOME_ANGLES = (0, 120, -105, -75)`); in the GUI it is the
   current picture on the Visualization tab. The grip closure is treated the
   same way: a transition eases from the last drawn value to the target one.
 

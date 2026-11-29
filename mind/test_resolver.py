@@ -469,19 +469,19 @@ def test_state_handling():
             mind.save_state(mind.resolve_command("home"))
             check("home resets everything", mind.load_state(), dict(mind.DEFAULT_STATE))
 
-            mind._write_json(mind.STATE_FILE, {"base": None, "joint1": 90, "joint2": -60, "joint3": -60, "gripper": 0.5})
+            mind._write_json(mind.STATE_FILE, dict(mind.DEFAULT_STATE, base=None))
             check("a null in the state file falls back to defaults", mind.load_state(), dict(mind.DEFAULT_STATE))
 
-            mind._write_json(mind.STATE_FILE, {"base": 900, "joint1": 90, "joint2": -60, "joint3": -60, "gripper": 0.5})
+            mind._write_json(mind.STATE_FILE, dict(mind.DEFAULT_STATE, base=900))
             check("an out of range state falls back to defaults", mind.load_state(), dict(mind.DEFAULT_STATE))
 
             mind._write_json(mind.STATE_FILE, {"base": 135, "joint1": "high", "joint2": 30, "joint3": -90, "gripper": 0.25})
             check("one bad joint does not erase the rest of the pose", mind.load_state(),
-                  {"base": 135, "joint1": 90, "joint2": 30, "joint3": -90, "gripper_roll": 0, "gripper": 0.25})
+                  dict(mind.DEFAULT_STATE, base=135, joint2=30, joint3=-90, gripper=0.25))
 
             mind._write_json(mind.STATE_FILE, {"base": 0, "joint2": 45})
             check("absent keys default one joint at a time", mind.load_state(),
-                  {"base": 0, "joint1": 90, "joint2": 45, "joint3": -60, "gripper_roll": 0, "gripper": 0.5})
+                  dict(mind.DEFAULT_STATE, base=0, joint2=45))
 
             mind.STATE_FILE.write_text("[1, 2, 3]", encoding="utf-8")
             check("a state file that is not an object falls back to defaults", mind.load_state(), dict(mind.DEFAULT_STATE))
@@ -550,8 +550,7 @@ def test_the_first_state_is_never_null():
             mind.save_state({"action": "move", "direction": "default", "base": None,
                              "joint1": None, "joint2": 9999, "joint3": None, "gripper": None})
             check("nulls and out of range angles are refused", mind.load_state(),
-                  {"base": 90, "joint1": 90, "joint2": -60, "joint3": -60,
-                   "gripper_roll": 0, "gripper": 0.5})
+                  dict(mind.DEFAULT_STATE))
         finally:
             mind.STATE_FILE = original
 
@@ -628,8 +627,8 @@ def test_the_first_command_starts_from_home():
             mind.save_command(mind.resolve_command("turn", "right"))
             check("the first command inherits home for the joints it omits",
                   json.loads(mind.COMMAND_FILE.read_text(encoding="utf-8")),
-                  {"action": "turn", "direction": "right", "base": 45, "joint1": 90,
-                   "joint2": -60, "joint3": -60, "gripper_roll": 0, "gripper": 0.5})
+                  {"action": "turn", "direction": "right",
+                   **dict(mind.DEFAULT_STATE, base=45)})
             # a corrupt memory still yields a complete pose, never a null
             mind._write_json(mind.STATE_FILE, "{not json at all")
             mind.save_command(mind.resolve_command("move", "up"))

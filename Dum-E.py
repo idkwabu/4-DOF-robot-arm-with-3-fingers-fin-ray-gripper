@@ -966,7 +966,7 @@ class DumEApp:
 
     def _keyboard_reset(self) -> None:
         self.keyboard.reset()
-        self.cmd_status.set("Reset to the pose captured when Dum-E opened.")
+        self.cmd_status.set("Reset to the default pose.")
         self._refresh_keyboard_pose()
         self._refresh_keyboard_status()
 

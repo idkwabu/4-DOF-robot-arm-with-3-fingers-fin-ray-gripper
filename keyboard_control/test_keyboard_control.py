@@ -135,17 +135,17 @@ class KeyboardControlTests(unittest.TestCase):
             self.assertEqual(controller.pose["joint2"], 150.0)
             self.assertEqual(controller.pose["gripper"], 1.0)
 
-    def test_reset_key_returns_to_the_startup_pose(self):
+    def test_reset_key_returns_to_the_default_pose(self):
         with tempfile.TemporaryDirectory() as directory:
             controller, _ = self.controller(directory, base=45)
             controller.tick(0.2, frozenset({"D"}))
             self.assertGreater(controller.pose["base"], 45)
 
             controller.tick(0.2, frozenset({"R"}))
-            self.assertEqual(controller.pose["base"], 45)
+            self.assertEqual(controller.pose, kb.DEFAULT_STATE)
 
             controller.tick(0.2, frozenset({"R"}))
-            self.assertEqual(controller.pose["base"], 45)
+            self.assertEqual(controller.pose, kb.DEFAULT_STATE)
 
     def test_home_key_eases_to_the_default_pose(self):
         with tempfile.TemporaryDirectory() as directory:

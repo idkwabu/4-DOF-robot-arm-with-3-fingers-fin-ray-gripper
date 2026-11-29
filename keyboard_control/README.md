@@ -57,12 +57,12 @@ Run the tests:
 | `Up` / `Down` | joint3 tilt + / − |
 | `Left` / `Right` | gripper roll − / + |
 | `Shift` / `V` | gripper open / close (`0 → 1`) |
-| `R` | reset to the pose captured at startup |
+| `R` | reset immediately to the default/home pose |
 | `H` | move smoothly to the default/home pose |
 | `P` | print the current pose once |
 | `Esc` or `Ctrl+C` | stop and exit |
 
-`R` is an immediate reset. `H` is a smooth move: set the target once, then the normal
+`R` is an immediate reset to the default pose. `H` is a smooth move: set the target once, then the normal
 rate-limited loop eases the arm to the default pose. Opposing keys cancel, so holding
 `A` and `D` together produces no base motion.
 

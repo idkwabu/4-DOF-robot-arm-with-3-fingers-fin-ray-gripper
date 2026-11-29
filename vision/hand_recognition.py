@@ -54,9 +54,9 @@ JOINT_RANGES: Dict[str, Tuple[float, float]] = dict(JOINT_LIMITS)
 
 DEFAULT_STATE: Dict[str, float] = {
     "base": 90.0,
-    "joint1": 90.0,
-    "joint2": -60.0,
-    "joint3": -60.0,
+    "joint1": 120.0,
+    "joint2": -105.0,
+    "joint3": -75.0,
     "gripper_roll": 0.0,
     "gripper": 0.5,
 }

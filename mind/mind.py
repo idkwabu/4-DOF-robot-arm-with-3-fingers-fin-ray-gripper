@@ -15,7 +15,7 @@ STATE_FILE = BASE_DIR / "robot_state.json"
 PROMPT_FILE = BASE_DIR / "system_prompt.txt"
 
 DEFAULT_STATE = {
-    "base": 90, "joint1": 90, "joint2": -60, "joint3": -60,
+    "base": 90, "joint1": 120, "joint2": -105, "joint3": -75,
     "gripper_roll": 0, "gripper": 0.5,
 }
 ALL_JOINTS = tuple(DEFAULT_STATE)

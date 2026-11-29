@@ -202,9 +202,9 @@ class JointAngles:
         return self.joint4
 
 
-# Animation start pose: link 1 and link 2 straight up.  Note the gripper stem
-# is still kinked by phi, so the grip point is NOT directly overhead.
-HOME_ANGLES = JointAngles(0.0, 90.0, 0.0, -60.0)
+# Animation start pose: the default arm pitch, with the library's base-0 yaw.
+# The app's home pose uses the same joint angles with a 90-degree base.
+HOME_ANGLES = JointAngles(0.0, 120.0, -105.0, -75.0)
 
 
 @dataclass(frozen=True)

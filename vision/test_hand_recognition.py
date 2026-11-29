@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 import tempfile
 import time
@@ -25,6 +26,7 @@ from hand_recognition import (  # noqa: E402
     WRIST,
     X_AXIS,
     Calibration,
+    DEFAULT_RATE_LIMITS,
     HandFeatures,
     HandTracker,
     MappingConfig,
@@ -135,10 +137,16 @@ class HandRecognitionTests(unittest.TestCase):
         feature = neutral_feature()
         calibration = calibration_for(feature)
 
+        pitch_radians = math.radians(30.0)
         pitched = map_features_to_pose(
-            replace(feature, normal=(0.0, 1.0, 0.0)), calibration, MappingConfig()
+            replace(
+                feature,
+                normal=(0.0, math.sin(pitch_radians), -math.cos(pitch_radians)),
+            ),
+            calibration,
+            MappingConfig(),
         )
-        self.assertAlmostEqual(pitched["joint3"], 30.0)
+        self.assertAlmostEqual(pitched["joint3"], DEFAULT_STATE["joint3"] + 30.0)
 
         rolled = map_features_to_pose(
             replace(feature, normal=(1.0, 0.0, 0.0)), calibration, MappingConfig()
@@ -194,8 +202,19 @@ class HandRecognitionTests(unittest.TestCase):
         target["base"] = 170.0
         target["joint1"] = 0.0
         pose = smoother.update(target)
-        self.assertAlmostEqual(pose["base"], 90.0 + 90.0 * 0.05)
-        self.assertAlmostEqual(pose["joint1"], 90.0 - 60.0 * 0.05)
+        self.assertAlmostEqual(
+            pose["base"],
+            DEFAULT_STATE["base"]
+            + min(170.0 - DEFAULT_STATE["base"], DEFAULT_RATE_LIMITS["base"] * 0.05),
+        )
+        self.assertAlmostEqual(
+            pose["joint1"],
+            DEFAULT_STATE["joint1"]
+            + max(
+                0.0 - DEFAULT_STATE["joint1"],
+                -DEFAULT_RATE_LIMITS["joint1"] * 0.05,
+            ),
+        )
 
     def test_write_state_files(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

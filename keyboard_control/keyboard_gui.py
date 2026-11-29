@@ -367,7 +367,7 @@ class KeyboardSimulator:
 
     def _do_reset(self) -> None:
         self.controller.reset()
-        self.status_var.set("Reset to the pose captured at startup.")
+        self.status_var.set("Reset to the default pose.")
         self._refresh()
 
     def _do_home(self) -> None:
