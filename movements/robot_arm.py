@@ -67,10 +67,11 @@ GRIPPER_FINGERS: int = 3        # number of fingers (3 = tripod, 120 deg apart)
 FINGER_LENGTH: float = 150.0    # Lf: arc length of one rigid finger [mm]
 FINGER_OPENING_DEG: float = 30.0  # how far the whole finger swings off the tool axis [deg]
 # A finger is one RIGID curved bar (a talon), not a straight segment and not a
-# hinged chain: its curvature never changes, and `opening` only swings the whole
-# piece about its base.  FINGER_CURL_DEG is how far it curls inward.
+# hinged chain: its curvature never changes, and the gripper value only swings
+# the whole piece about its base.  FINGER_CURL_DEG is how far it curls inward.
 FINGER_CURL_DEG: float = 60.0
-GRIPPER_OPENING: float = 1.0    # 0 = closed (tips meet on the tool axis), 1 = open
+# Normalized closure: 0 = fully open, 1 = closed (tips meet on the tool axis).
+GRIPPER_OPENING: float = 0.0
 
 # Finger base ring radius.  The three fingers sit on a circle around the tool
 # axis rather than sharing one point, which is what lets a curled finger close
@@ -201,8 +202,9 @@ class FingerGripper:
     ``finger_paths`` holds each rigid finger's centreline as a polyline from
     base to tip, so the claw can be drawn as a curve rather than a straight
     segment; ``fingertips`` is simply the last point of each path.  ``grip_point``
-    is the on-axis grasp centre and is the point IK aims at.  The ``wrist``
-    property remains an alias for the gripper mount for older callers.
+    is the on-axis grasp centre and is the point IK aims at.  ``opening`` is the
+    normalized closure (0 = open, 1 = closed).  The ``wrist`` property remains
+    an alias for the gripper mount for older callers.
     """
 
     joint1: CartesianPoint
@@ -330,19 +332,19 @@ def _grip_depth(config: RobotConfig) -> float:
 def _gripper_pose_params(
     config: RobotConfig, opening: float | None = None
 ) -> Tuple[float, float, float, int]:
-    """(spread_rad, cos(spread), grip_depth, finger_count) for an opening.
+    """(spread_rad, cos(spread), grip_depth, finger_count) for a closure value.
 
-    opening 0 (closed) -> swing 0, fingertips converge ON the tool axis;
-    opening 1 (open)   -> swing = finger_opening_deg.
+    value 0 (fully open) -> swing = finger_opening_deg;
+    value 1 (closed)     -> swing 0, fingertips converge ON the tool axis.
 
     ``spread`` is the swing of the whole rigid finger about its base; it still
-    varies with the opening.  The returned grip depth deliberately does NOT --
-    see :func:`_grip_depth`.
+    varies with the gripper value.  The returned grip depth deliberately does
+    NOT -- see :func:`_grip_depth`.
     """
-    openings = config.gripper_opening if opening is None else opening
-    if not 0.0 <= openings <= 1.0:
-        raise ValueError(f"gripper opening must be in [0, 1]; got {openings!r}.")
-    spread = math.radians(config.finger_opening_deg) * openings
+    closure = config.gripper_opening if opening is None else opening
+    if not 0.0 <= closure <= 1.0:
+        raise ValueError(f"gripper closure must be in [0, 1]; got {closure!r}.")
+    spread = math.radians(config.finger_opening_deg) * (1.0 - closure)
     return spread, math.cos(spread), _grip_depth(config), config.gripper_fingers
 
 
@@ -544,8 +546,9 @@ def forward_kinematics(
 ) -> CartesianPoint:
     """Forward kinematics: returns the GRIP POINT (fingertip centroid).
 
-    ``theta_base``/``joint1``/``joint2``/``joint3`` in degrees; ``opening`` 0..1
-    defaults to ``config.gripper_opening``.  See the module docstring for
+    ``theta_base``/``joint1``/``joint2``/``joint3`` in degrees; ``opening`` is
+    normalized closure 0..1 (0 = open, 1 = closed) and defaults to
+    ``config.gripper_opening``.  See the module docstring for
     the model (commanded wrist angle, effective forearm).
     """
     return _fk_rad(
@@ -1650,7 +1653,7 @@ def interpolate_opening(
     to_opening: float,
     frames: int = 60,
 ) -> Tuple[float, ...]:
-    """Gripper opening on the same ease-in-out curve as interpolate_joints.
+    """Gripper closure on the same ease-in-out curve as interpolate_joints.
 
     Closed-form grip opening is a *tool setting*, not a joint, but the fingers
     are still actuated, so they should open/close in step with the arm rather
@@ -1814,9 +1817,10 @@ def _prompt_xyz() -> CartesianPoint:
 
 
 def _prompt_opening(config: RobotConfig) -> float | None:
-    """Ask for a gripper opening; blank/enter keeps the config default."""
+    """Ask for a gripper closure; blank/enter keeps the config default."""
     raw = input(
-        f"  gripper opening 0..1 (default {config.gripper_opening:g}, Enter = default): "
+        f"  gripper closure 0..1 (0 open, 1 closed; default "
+        f"{config.gripper_opening:g}, Enter = default): "
     ).strip()
     if raw == "":
         return None

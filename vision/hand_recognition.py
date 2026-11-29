@@ -263,8 +263,8 @@ def signed_angle(
 
 def grip_point_from_state(state: Dict[str, float]) -> Tuple[float, float, float]:
     """Forward kinematics for a remembered pose; returns the grip point."""
-    opening = normalize_gripper_value(state["gripper"])
-    if opening is None:
+    closure = normalize_gripper_value(state["gripper"])
+    if closure is None:
         raise ValueError(f"gripper={state['gripper']!r} is outside 0..1.")
     point = arm_kinematics.forward_kinematics(
         state["base"],
@@ -272,7 +272,7 @@ def grip_point_from_state(state: Dict[str, float]) -> Tuple[float, float, float]
         state["joint2"],
         state["joint3"],
         arm_kinematics.DEFAULT_CONFIG,
-        opening,
+        closure,
         state["gripper_roll"],
     )
     return point.coords()
@@ -384,20 +384,22 @@ def map_features_to_pose(
     baseline_grip = clamp(
         calibration.baseline["gripper"], *JOINT_RANGES["gripper"]
     )
+    # Outputs are normalized CLOSURE: pinched = 1, neutral = baseline, wider
+    # than neutral moves toward 0 (fully open).
     if feature.pinch <= closed_ratio:
-        gripper = 0.0
+        gripper = 1.0
     elif open_ratio <= closed_ratio + 1e-6:
         gripper = baseline_grip
     elif feature.pinch <= open_ratio:
         fraction = clamp(
             (feature.pinch - closed_ratio) / (open_ratio - closed_ratio), 0.0, 1.0
         )
-        gripper = baseline_grip * fraction
+        gripper = 1.0 + fraction * (baseline_grip - 1.0)
     else:
         extra = clamp(
             (feature.pinch - open_ratio) / (open_ratio - closed_ratio), 0.0, 1.0
         )
-        gripper = baseline_grip + extra * (1.0 - baseline_grip)
+        gripper = baseline_grip * (1.0 - extra)
     gripper = clamp(gripper, *JOINT_RANGES["gripper"])
 
     state.update(

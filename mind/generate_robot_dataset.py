@@ -9,7 +9,7 @@ Two kinds of prompt never belong in this file, because mind.py answers them
 without asking the model at all:
 
 - anything naming a direction (up, down, left, right, middle, or a compound)
-- anything naming a number (a joint, the base, or a normalized gripper opening)
+- anything naming a number (a joint, the base, or a normalized gripper closure)
 
 The model therefore exists for home, stop, status, help, and for the ambiguous
 leftovers that must become help. Direction examples are kept because a prompt

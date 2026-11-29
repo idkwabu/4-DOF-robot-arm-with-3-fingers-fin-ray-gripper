@@ -10,8 +10,8 @@ Run it with:
 
 The Visualization tab embeds the SAME matplotlib 3D renderer as the CLI
 (``robot_arm.draw_robot``), so the picture inside the UI is identical to
-``plot_robot()``.  Every stage accepts an optional gripper opening
-(0 = closed, fingers meet on the tool axis; 1 = fully open); ``Enter``/blank
+``plot_robot()``.  Every stage accepts an optional gripper closure
+(0 = fully open; 1 = closed, fingers meet on the tool axis); ``Enter``/blank
 keeps the config default ``gripper_opening``.
 
 Requires a Tk-capable Python (the standard Windows/macOS installers include
@@ -270,7 +270,7 @@ class RobotArmApp:
                                  "auto", 1, 1, self)
         self._grid_compact_combo(grid, f"{prefix}_mode", "J2 pose", ("up", "down"),
                                  "up", 2, 0, self)
-        self._grid_compact_field(grid, f"{prefix}_open_t", "Grip 0..1", "1.0",
+        self._grid_compact_field(grid, f"{prefix}_open_t", "Grip 0..1", "0.0",
                                  2, 1, self, (0.0, 1.0))
         self._grid_compact_field(grid, f"{prefix}_roll_t", "J4 roll", "",
                                  3, 0, self, self.cfg.joint_limits["gripper_roll"])
@@ -285,7 +285,7 @@ class RobotArmApp:
         parent.columnconfigure(1, weight=1)
 
     def _joint_values(self, parent, prefix: str, base="45.0", j1="30.0",
-                      j2="-20.0", j3="-60.0", roll="0.0", opening="1.0",
+                      j2="-20.0", j3="-60.0", roll="0.0", opening="0.0",
                       j3_name=None, j4_name=None, open_name=None,
                       roll_alias=None, columns: int = 2):
         """Return one aligned grid of editable joint values.
@@ -407,7 +407,7 @@ class RobotArmApp:
         self._grid_field(left, "ik_x", "x (mm)", "300.0", 0, 0, self)
         self._grid_field(left, "ik_y", "y (mm)", "120.0", 0, 1, self)
         self._grid_field(left, "ik_z", "z (mm)", "150.0", 1, 0, self)
-        self._grid_field(left, "ik_open", "Opening 0..1", "1.0", 1, 1, self)
+        self._grid_field(left, "ik_open", "Closure 0..1", "0.0", 1, 1, self)
         self._grid_field(left, "ik_roll", "J4 wrist roll", "", 2, 0, self)
         self._grid_combo(left, "ik_j3", "Joint 3", JOINT3_CHOICES, "auto", 2, 1, self)
         self._grid_combo(left, "ik_mode", "Joint 2 pose", ("up", "down"), "up", 3, 0, self)
@@ -481,7 +481,7 @@ class RobotArmApp:
         self._grid_field(left, "rc_y", "y (mm)", "120.0", 0, 1, self)
         self._grid_field(left, "rc_z", "z (mm)", "150.0", 1, 0, self)
         self._grid_field(left, "rc_j3", "Joint 3 tilt", "-60.0", 1, 1, self)
-        self._grid_field(left, "rc_open", "Opening 0..1", "1.0", 2, 0, self)
+        self._grid_field(left, "rc_open", "Closure 0..1", "0.0", 2, 0, self)
         ttk.Button(left, text="Check", command=self._do_reach).grid(
             row=3, column=0, columnspan=2, sticky="ew", pady=(6, 2)
         )
@@ -514,7 +514,7 @@ class RobotArmApp:
         left, self.vf_out = self._add_compute_tab(nb, "Verification", "Suite settings", height=14)
         self._two_columns(left)
         self._grid_field(left, "vf_n", "Samples", "20", 0, 0, self)
-        self._grid_field(left, "vf_open", "Opening 0..1", "1.0", 0, 1, self)
+        self._grid_field(left, "vf_open", "Closure 0..1", "0.0", 0, 1, self)
         ttk.Button(left, text="Run FK -> IK -> FK", command=self._do_verify).grid(
             row=1, column=0, columnspan=2, sticky="ew", pady=(6, 2)
         )

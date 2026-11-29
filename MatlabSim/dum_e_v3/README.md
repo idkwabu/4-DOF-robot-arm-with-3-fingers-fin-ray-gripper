@@ -34,10 +34,13 @@ The clean source `dum_e_v3_generated.slx` is rebuilt from
 follow_dume_v3('rebuildSource')
 ```
 
-The GUI gripper opening (`gripper: 0..1`) maps to the v3 slider range
-`-9..10 mm`, matching the URDF limits. The four CAD closure joints are
+The GUI gripper closure (`gripper: 0..1`) uses the shared contract: `0` is open
+and `1` is closed. It maps to the same numeric v3 slider endpoints as before —
+`gripperOpenMeters = -0.009 m`, `gripperClosedMeters = 0.010 m` (`-9..10 mm`),
+matching the URDF limits. The four CAD closure joints are
 preserved as spherical joints, using the same singularity-avoidance approach
-as v2. Legacy `gripper: 0..100` values in older state files are divided by 100 on read.
+as v2. Legacy `gripper: 0..100` opening percentages in older state files are
+inverted on read.
 Live mode disables gravity because the preliminary passive linkage can
 lose closure under gravity; the clean source retains Y-up gravity. Inertias are
 preliminary estimates, and this simulation does not send commands to hardware.
@@ -88,7 +91,7 @@ pose = [deg2rad(armPoseDeg), gripperSlideMeters].';
 | `joint2` | deg → rad | `elbow_pitch` | direct q/qd/qdd |
 | `joint3` | deg → rad | `wrist_pitch` | direct q/qd/qdd |
 | `gripper_roll` | deg → rad | `wrist_roll` | direct q/qd/qdd |
-| `gripper` | `0..1` → `-0.009..0.010 m` | `gripper_slide` | **filtered** q/qd/qdd |
+| `gripper` | `0..1` (0 open, 1 closed) → `-0.009..0.010 m` | `gripper_slide` | **filtered** q/qd/qdd |
 
 The `-90 deg` shift maps the `0..180` state range to `[-pi/2, pi/2] rad`, so the
 runner overrides that joint's limits in the live model to match the URDF.
@@ -120,8 +123,8 @@ on the corresponding block in `dum_e_v3_live.slx`:
 - `DumeLivePoseSource` — a Level-2 MATLAB S-function whose `FunctionName` is
   `follow_dume_v3`. Its parameters are
   `'<stateFile>', 0.02, <moveDuration>, -0.009, 0.01`: the JSON path, a 0.02 s
-  (50 Hz) sample time, the transition duration, and the closed/open slider
-  endpoints in metres. The S-function callback is `setupPoseSource()` in this
+  (50 Hz) sample time, the transition duration, and the open/closed slider
+  endpoints (`-0.009`, `0.01`) in metres. The S-function callback is `setupPoseSource()` in this
   same `.m` file.
 - `DumeSplitPosition`, `DumeSplitVelocity`, `DumeSplitAcceleration` — three
   Demux blocks that split each 6-element vector into one scalar per joint.

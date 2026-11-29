@@ -16,7 +16,10 @@ DEFAULT_STATE_FILE = Path(__file__).resolve().parent / "robot_state.json"
 
 
 def load_servo_positions(path: Path) -> tuple[int, ...]:
-    """Read and validate the pose, mapping each joint's full range to 0..180."""
+    """Read and validate the pose, mapping each joint's full range to 0..180.
+
+    The gripper value is normalized closure: 0 (open) -> 0, 1 (closed) -> 180.
+    """
     with path.open(encoding="utf-8") as state_file:
         state: Any = json.load(state_file)
 

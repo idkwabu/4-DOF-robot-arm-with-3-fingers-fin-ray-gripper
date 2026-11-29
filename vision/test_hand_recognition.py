@@ -151,11 +151,11 @@ class HandRecognitionTests(unittest.TestCase):
         closed = map_features_to_pose(
             replace(feature, pinch=0.08), calibration, MappingConfig()
         )
-        self.assertAlmostEqual(closed["gripper"], 0.0)
+        self.assertAlmostEqual(closed["gripper"], 1.0)
         wide = map_features_to_pose(
             replace(feature, pinch=0.7), calibration, MappingConfig()
         )
-        self.assertGreater(wide["gripper"], DEFAULT_STATE["gripper"])
+        self.assertLess(wide["gripper"], DEFAULT_STATE["gripper"])
 
     def test_missing_hand_holds_current_pose(self) -> None:
         calibration = calibration_for(neutral_feature())
@@ -217,7 +217,7 @@ class HandRecognitionTests(unittest.TestCase):
             state = load_state(path)
         self.assertAlmostEqual(state["base"], 123.0)
         self.assertAlmostEqual(state["joint1"], DEFAULT_STATE["joint1"])
-        self.assertAlmostEqual(state["gripper"], 0.4)
+        self.assertAlmostEqual(state["gripper"], 0.6)
 
     def test_load_state_normalizes_legacy_gripper_percentage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -227,7 +227,7 @@ class HandRecognitionTests(unittest.TestCase):
                 encoding="utf-8",
             )
             state = load_state(path)
-        self.assertAlmostEqual(state["gripper"], 1.0)
+        self.assertAlmostEqual(state["gripper"], 0.0)
 
     def test_smoother_uses_fraction_deadband_for_gripper(self) -> None:
         smoother = Smoother(DEFAULT_STATE, ema=1.0, deadband=2.0, interval=0.05)

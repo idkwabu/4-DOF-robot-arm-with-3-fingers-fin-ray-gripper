@@ -96,7 +96,7 @@ robot_command.json
 -------------------
 
 The output the hardware reads. Every file holds the five joint angles plus
-the gripper opening as real numbers: there is no null and no dash. A joint
+the gripper closure as real numbers: there is no null and no dash. A joint
 the command did not mention carries the angle the arm is already holding, so
 the file is always the complete post-command pose. Nulls exist only inside
 the parser, where they mean "unchanged", and they are filled in before
@@ -105,9 +105,10 @@ anything is written.
 The first pose is the home state above, so a command that names only the base
 still arrives as a full set of six values.
 
-Ranges: base -180..180, shoulder/joint1 -90..90, elbow/joint2 -150..150,
-wrist/joint3 -120..120, gripper_roll -180..180, gripper opening 0..1
-(0 closed, 1 open). Legacy 0..100 values in old state files are normalized on read.
+Ranges: base -180..180, shoulder/joint1 0..180, elbow/joint2 -150..150,
+wrist/joint3 -120..120, gripper_roll -180..180, gripper closure 0..1
+(0 fully open, 1 closed). Legacy 0..100 opening percentages in old state files are
+inverted on read.
 
 Numbers are accepted as digits or words ("one hundred and thirty five" is
 135) and always win over the table.

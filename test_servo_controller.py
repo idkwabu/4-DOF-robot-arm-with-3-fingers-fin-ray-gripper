@@ -7,7 +7,7 @@ import servo_controller
 
 
 class ServoControllerTests(unittest.TestCase):
-    def test_roll_is_validated_and_sent_before_gripper_opening(self):
+    def test_roll_is_validated_and_sent_before_gripper_closure(self):
         state = {
             "base": 0,
             "joint1": 0,
@@ -88,8 +88,25 @@ class ServoControllerTests(unittest.TestCase):
 
             self.assertEqual(
                 servo_controller.load_servo_positions(path),
-                (90, 0, 90, 90, 90, 180),
+                (90, 0, 90, 90, 90, 0),
             )
+
+    def test_gripper_endpoints_map_to_open_and_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "robot_state.json"
+            for value, expected in ((0.0, 0), (1.0, 180)):
+                state = {
+                    "base": 0,
+                    "joint1": 0,
+                    "joint2": 0,
+                    "joint3": 0,
+                    "gripper_roll": 0,
+                    "gripper": value,
+                }
+                path.write_text(json.dumps(state), encoding="utf-8")
+                self.assertEqual(
+                    servo_controller.load_servo_positions(path)[-1], expected
+                )
 
     def test_out_of_range_gripper_is_rejected(self):
         state = {

@@ -7,8 +7,9 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping
 
-# The gripper is a normalized opening: 0 = closed, 1 = fully open.  Older state
-# files used 0..100; :func:`normalize_gripper_value` converts them on read.
+# The gripper is a normalized closure: 0 = fully open, 1 = closed.  Older state
+# files used 0..100 opening percentages; :func:`normalize_gripper_value`
+# converts them on read.
 GRIPPER_RANGE: tuple[float, float] = (0.0, 1.0)
 
 JOINT_LIMITS: Mapping[str, tuple[float, float]] = MappingProxyType(
@@ -26,10 +27,11 @@ JOINT_LIMITS: Mapping[str, tuple[float, float]] = MappingProxyType(
 
 
 def normalize_gripper_value(value: Any) -> float | None:
-    """Return a state gripper value as ``0..1``, or ``None`` if unusable.
+    """Return a state gripper value as ``0..1`` closure, or ``None`` if unusable.
 
     Values greater than 1 are treated as legacy opening percentages, so an old
-    ``100`` becomes ``1.0``.  Values already in ``0..1`` are kept unchanged.
+    ``100`` becomes ``0.0`` (fully open).  Values already in ``0..1`` are kept
+    unchanged.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -37,7 +39,7 @@ def normalize_gripper_value(value: Any) -> float | None:
     if not math.isfinite(number):
         return None
     if number > 1.0:
-        number /= 100.0
+        number = 1.0 - number / 100.0
     if GRIPPER_RANGE[0] <= number <= GRIPPER_RANGE[1]:
         return number
     return None

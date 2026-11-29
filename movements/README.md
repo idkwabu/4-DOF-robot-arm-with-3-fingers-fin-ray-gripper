@@ -13,8 +13,8 @@ and have no independent spin. At the gripper mount sits a simulated **3-finger
 gripper** (`GRIPPER_FINGERS = 3`): three rigid **curled talons** — each a
 `FINGER_LENGTH`/`Lf` (150 mm) circular arc of fixed curvature — spaced 120° around the
 tool axis, whose on-axis **grip point** (where a gripped object sits) is the
-end-effector that FK/IK/reachability use. The opening (`GRIPPER_OPENING`, 0 =
-closed with the tips meeting on the axis, 1 = fully open) only **swings** each
+end-effector that FK/IK/reachability use. The closure (`GRIPPER_OPENING`, 0 =
+fully open, 1 = closed with the tips meeting on the axis) only **swings** each
 rigid finger about its base: it never bends the finger and never moves the grip
 point.
 
@@ -25,7 +25,7 @@ point or change position-only IK. IK preserves a supplied roll (default `0°`).
 
 > **Reach envelope:** the envelope depends on `joint3`, because the effective
 > forearm `m` is measured from `L2` along a direction set by that joint. It does
-> **not** depend on the gripper opening — the grasp depth is constant, so there is
+> **not** depend on the gripper closure — the grasp depth is constant, so there is
 > one envelope per `joint3`. Reachable radial-Z distances are measured from the
 > joint1 pivot at `(0, 0, L0)`, not from the world origin. With the default
 > `joint3 = -60°` the range is `184.92 … 984.92 mm`; the **maximum** over all
@@ -35,7 +35,7 @@ point or change position-only IK. IK preserves a supplied roll (default `0°`).
 **Stage scope:** forward kinematics, inverse kinematics, workspace validation,
 joint-limit validation, FK→IK→FK verification, a 3D visualization — plus
 **smooth joint-space animations** between poses (CLI option `7` and the GUI
-`Animate` button), in which the gripper opening is animated *in step* with the
+`Animate` button), in which the gripper closure is animated *in step* with the
 arm rather than snapping — available both as a text CLI (`robot_arm.py`) and as a
 **tkinter desktop GUI** (`robot_arm_gui.py`) with the 5 workflow stages.
 Deliberately **not** implemented: Arduino, serial, servo control, camera,
@@ -117,13 +117,13 @@ Draw the arm at `base yaw=30°, joint1/L1=45°, joint2/L2=-40°`:
 | `4` | Joint angles → 3D plot of the robot + fingers |
 | `5` | Target `(x, y, z)` → IK → 3D plot of the robot + target |
 | `6` | Run the FK→IK→FK verification suite |
-| `7` | Smooth transition from the last drawn pose to an IK target, easing the joints and the gripper opening together |
+| `7` | Smooth transition from the last drawn pose to an IK target, easing the joints and the gripper closure together |
 | `8` | Exit |
 
-Options `1`–`7` additionally ask for an optional **gripper opening** (0..1;
+Options `1`–`7` additionally ask for an optional **gripper closure** (0..1;
 Enter keeps the config default `gripper_opening`); option `7` also asks for
-the **animation frame count** (Enter keeps 30) and eases the opening from the
-last drawn opening to the target opening.
+the **animation frame count** (Enter keeps 30) and eases the closure from the
+last drawn value to the target value.
 
 ---
 
@@ -136,7 +136,7 @@ import robot_arm as ra
 # joint3 is a REQUIRED positional argument.
 p = ra.forward_kinematics(30.0, 45.0, -40.0, -60.0)      # CartesianPoint(x, y, z)
 
-# Optional gripper opening, 0 (closed) .. 1 (open); defaults to gripper_opening
+# Optional gripper closure, 0 (open) .. 1 (closed); defaults to gripper_opening
 p = ra.forward_kinematics(30.0, 45.0, -40.0, -60.0, opening=0.0)
 
 # Full geometry: joint positions, gripper_mount, fingertips, grip point
@@ -206,7 +206,7 @@ python robot_arm.py
 ```
 
 The menu appears. **Option `1` — Forward Kinematics** asks for the four arm-joint
-angles and `gripper_roll` in degrees (then an optional gripper opening) and returns
+angles and `gripper_roll` in degrees (then an optional gripper closure) and returns
 the **grip point** plus every fingertip:
 
 ```
@@ -216,21 +216,21 @@ Select option: 1
   joint2         (deg): -20
   joint3         (deg): -60
   gripper_roll   (deg): 0
-  gripper opening 0..1 (default 1, Enter = default):
+  gripper closure 0..1 (0 open, 1 closed; default 0, Enter = default):
 
-  Grip point: x=546.603 mm, y=546.603 mm, z=195.784 mm  (opening 1.000)
-  Finger 1 tip: x=605.968 mm, y=504.682 mm, z=181.083 mm
-  Finger 2 tip: x=496.406 mm, y=547.049 mm, z=141.215 mm
-  Finger 3 tip: x=563.601 mm, y=614.243 mm, z=220.952 mm
+  Grip point: x=623.871 mm, y=623.871 mm, z=65.556 mm  (closure 0.000)
+  Finger 1 tip: x=683.236 mm, y=581.950 mm, z=50.856 mm
+  Finger 2 tip: x=573.675 mm, y=624.317 mm, z=10.987 mm
+  Finger 3 tip: x=640.869 mm, y=691.512 mm, z=90.724 mm
 ```
 
-(The grip point is the same for **any** opening — opening only swings the
-rigid fingers. The pose `45, 30, -20, -60` with opening `0` closes the tips on
-the axis at the same grip point `x=546.603, y=546.603, z=195.784` mm.)
+(The grip point is the same for **any** closure value — the value only swings the
+rigid fingers. The pose `45, 30, -20, -60` with closure `1` closes the tips on
+the axis at the same grip point `x=623.871, y=623.871, z=65.556` mm.)
 
 
 **Option `2` — Inverse Kinematics** asks for a target in millimetres (plus an
-optional opening) and returns the angles (it also reports whether the solution
+optional closure) and returns the angles (it also reports whether the solution
 respects the joint limits). The target is the **grip point**, i.e. the object
 centre the fingers enclose:
 
@@ -241,7 +241,7 @@ Select option: 2
   z (mm): 112.975
   joint2 pose [up/down] (up): up
   joint3 (deg, 'auto', or 'down') (-60): -30
-  gripper opening 0..1 (default 1, Enter = default):
+  gripper closure 0..1 (0 open, 1 closed; default 0, Enter = default):
 
   theta_base=  45.000 deg
   joint1=   8.032 deg
@@ -379,8 +379,8 @@ values into the fields, press the button, read the result:
 
 Notes:
 
-- Every field labelled `opening 0..1` may be left blank — blank keeps the
-  config default `gripper_opening` (1.0).
+- Every field labelled `closure 0..1` may be left blank — blank keeps the
+  config default `gripper_opening` (0.0).
 - The **FK** and **IK** tabs have a `Visualize` button that fills the
   Visualization tab and draws the pose/target for you.
 - The Visualization tab embeds the same renderer as `plot_robot()` (both call
@@ -402,9 +402,9 @@ Notes:
 a *smooth animation* in joint space from the **last pose you drew** to that
 target pose. Interpolation uses an ease-in/out curve (accelerate, cruise,
 decelerate) and the shortest angular path for `theta_base` and `gripper_roll` — so
-`170° → -170°` sweeps through `180°`, not through `0°`. The gripper opening
+`170° → -170°` sweeps through `180°`, not through `0°`. The gripper closure
 rides the same curve, so the fingers open/close *during* the move instead of
-snapping to the target opening on the first frame. Roll moves the finger layout
+snapping to the target value on the first frame. Roll moves the finger layout
 around the tool axis without changing the grip-point position.
 
 ```
@@ -414,12 +414,12 @@ Select option: 7
   z (mm): 112.975
   joint2 pose [up/down] (up): up
   joint3 (deg, 'auto', or 'down') (-60): -30
-  gripper opening 0..1 (default 1, Enter = default): 1
+  gripper closure 0..1 (0 open, 1 closed; default 0, Enter = default): 0
   animation frames (default 30, Enter = default):
 
   Animating transition:
-    start  base=  45.000  joint1=  30.000  joint2= -20.000  joint3= -60.000 deg  opening=1.000
-    target base=  45.000  joint1=   8.032  joint2=   1.221  joint3= -30.000 deg  opening=1.000
+    start  base=  45.000  joint1=  30.000  joint2= -20.000  joint3= -60.000 deg  opening=0.000
+    target base=  45.000  joint1=   8.032  joint2=   1.221  joint3= -30.000 deg  opening=0.000
 ```
 
 A matplotlib window opens and the arm eases from the start pose to the
@@ -730,7 +730,7 @@ is the effective forearm — the wrist stem **and** the grip depth folded in, me
 along the direction set by `joint3`.
 
 **This is why there is no single "reach" number.** `m_g` varies with `joint3`, so the
-envelope is a family of shells — one per `joint3`, independent of the gripper opening.
+envelope is a family of shells — one per `joint3`, independent of the gripper closure.
 Measured from the joint1 pivot, in mm:
 
 | `joint3` | reach shell |
@@ -775,14 +775,14 @@ FINGER_LENGTH = 150.0     # mm  finger ARC length (Lf, one rigid curled bar)
 FINGER_OPENING_DEG = 30.0 # deg  max swing of a finger off the tool axis
 FINGER_CURL_DEG = 60.0    # deg  fixed inward curl of the rigid finger
 GRIP_DEPTH = 124.05       # mm  constant on-axis grasp depth (= R_arc·sin(curl))
-GRIPPER_OPENING = 1.0     # 0 = closed (tips meet on axis) .. 1 = open
+GRIPPER_OPENING = 0.0     # normalized closure: 0 = open, 1 = closed (tips meet on axis)
 JOINT_LIMITS = {
     "base":     (-180.0, 180.0),   # full signed yaw range
     "joint1":   (0.0, 180.0),     # shoulder: 0/180 horizontal, 90 straight up
     "joint2":   (-150.0, 150.0),   # relative link-2 angle
     "joint3":   (-120.0, 120.0),   # wrist angle relative to the forearm
     "gripper_roll": (-180.0, 180.0), # gripper rotation about the tool axis
-    "gripper":  (0.0, 1.0),       # normalized opening: 0 closed, 1 open
+    "gripper":  (0.0, 1.0),       # normalized closure: 0 open, 1 closed
 }
 ```
 
@@ -1170,8 +1170,8 @@ Configurable (one block at the top of `robot_arm.py`):
 | `FINGER_LENGTH` (`Lf`) | 150 mm | finger ARC length (one rigid curled bar) |
 | `FINGER_OPENING_DEG` | 30° | max swing of a finger off the tool axis |
 | `FINGER_CURL_DEG` | 60° | fixed inward curl of the rigid finger |
-| `GRIPPER_OPENING` | 1.0 | default opening (0 closed .. 1 open) |
-| `JOINT_LIMITS` | base ±180°, j1 ±90°, j2 ±150°, j3 ±120°, roll ±180°, gripper 0..1 | shared ranges from `robot_contract.py` |
+| `GRIPPER_OPENING` | 0.0 | default closure (0 open .. 1 closed) |
+| `JOINT_LIMITS` | base ±180°, j1 0..180°, j2 ±150°, j3 ±120°, roll ±180°, gripper 0..1 | shared ranges from `robot_contract.py` |
 | `POSITION_TOLERANCE_MM` | 0.1 | verification position bar |
 | `REACH_EPSILON_MM` / `MIN_D_SHARE_LIMIT` | 1e-9 | numerical slack/guards |
 
@@ -1188,7 +1188,7 @@ now depends on the opening):
 
 Earlier revisions of this table had **two** columns, one per opening, because
 `l_g = FINGER_LENGTH·cos(spread)` made the grip depth — and therefore the reach — depend
-on the gripper opening. The fingers are now rigid curled talons with the constant
+on the gripper closure. The fingers are now rigid curled talons with the constant
 `l_g = GRIP_DEPTH`, so the family collapses to one value per `joint3`. Reach still
 depends on `joint3`, so it is not one pair of numbers at all — see
 [§8](#8-workspace-and-joint-limits--two-separate-ideas).
@@ -1219,13 +1219,13 @@ wrist limit, leaving a 56.93 mm inner bound there.
 - **Where does an animation start from?** From the last pose that was drawn.
   In the CLI that is whatever option `1`/`4`/`5` or the previous animation
   ended at (initially `HOME_ANGLES = (0, 90, 0)`); in the GUI it is the
-  current picture on the Visualization tab. The grip opening is treated the
-  same way: a transition eases from the last drawn opening to the target one.
+  current picture on the Visualization tab. The grip closure is treated the
+  same way: a transition eases from the last drawn value to the target one.
 
 ### 12.15 Glossary
 
 - **DOF** — degree of freedom; an independently controllable joint (here: 5 -
-  `theta_base`, `joint1`, `joint2`, `joint3`, `gripper_roll`). The gripper opening
+  `theta_base`, `joint1`, `joint2`, `joint3`, `gripper_roll`). The gripper closure
   is *not* a DOF; it is a tool parameter that only
 swings the rigid fingers and does **not** change the reach — though its motion is
 still eased during an animation.

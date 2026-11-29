@@ -56,7 +56,7 @@ Run the tests:
 | `Q` / `E` | joint2 tilt + / − |
 | `Up` / `Down` | joint3 tilt + / − |
 | `Left` / `Right` | gripper roll − / + |
-| `Shift` / `V` | gripper open / close (`1 → 0`) |
+| `Shift` / `V` | gripper open / close (`0 → 1`) |
 | `R` | reset to the pose captured at startup |
 | `H` | move smoothly to the default/home pose |
 | `P` | print the current pose once |
@@ -112,7 +112,8 @@ map, and the state writer; there is no second window and no duplicate controller
 - Jogs at a fixed velocity while a key is held and writes at 20 Hz by default. The CLI
   reads global key state; the GUI reads only keys held while its window has focus.
 - Every value is clamped to the shared limits in `robot_contract.py`. The gripper uses the
-  normalized `0..1` range (`0` closed, `1` open); legacy `0..100` files are normalized on read.
+  normalized `0..1` closure (`0` open, `1` closed); legacy `0..100` opening percentages are
+  inverted on read.
 - Writes the root `robot_state.json` and mirrors to `mind/robot_state.json`. Pass
   `--no-mirror` to disable the mirror, or `--state PATH` to use a different primary file.
 - Uses the shared `replace_with_retry()` writer, so brief Windows file locks from the
@@ -128,7 +129,7 @@ map, and the state writer; there is no second window and no duplicate controller
 | `--poll SECONDS` | `0.05` | Control tick interval |
 | `--speed DEG/S` | `45` | Base and joints 1–3 |
 | `--roll-speed DEG/S` | `90` | Gripper roll |
-| `--grip-speed PER/S` | `0.8` | Normalized gripper opening per second |
+| `--grip-speed PER/S` | `0.8` | Normalized gripper closure per second |
 | `--dry-run` | off | Show the pose without writing |
 
 For slower, finer motion:

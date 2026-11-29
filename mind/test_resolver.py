@@ -106,10 +106,10 @@ def test_no_op_is_rejected():
 
 
 def test_overrides_win_over_presets():
-    command = mind.resolve_command("move", "left", {"base": 45, "gripper": 1})
+    command = mind.resolve_command("move", "left", {"base": 45, "gripper": 0})
     check("explicit base overrides the left preset", angles(command),
           {"base": 45, "joint1": None, "joint2": None, "joint3": None,
-           "gripper_roll": None, "gripper": 1})
+           "gripper_roll": None, "gripper": 0})
     check_true("overridden left is still valid", mind.is_valid_command(command))
     check("turn plus a vertical joint becomes move", mind.coerce_action("turn", {"joint2": 30}), "move")
     check("turn without a vertical joint stays turn", mind.coerce_action("turn", {"base": 10}), "turn")
@@ -141,7 +141,7 @@ def test_validation_rejects():
     check_true("up may not move the base", not mind.is_valid_command({**mind.resolve_command("move", "up"), "base": 45}))
     check_true("down may not move the base", not mind.is_valid_command({**mind.resolve_command("move", "down"), "base": 45}))
     check_true("left may not move the joints", not mind.is_valid_command({**mind.resolve_command("move", "left"), "joint2": 10}))
-    check_true("a turn may still open the gripper", mind.is_valid_command(mind.resolve_command("turn", "left", {"gripper": 1})))
+    check_true("a turn may still open the gripper", mind.is_valid_command(mind.resolve_command("turn", "left", {"gripper": 0})))
     check_true("a bool is not an angle", not mind.is_valid_command(mutate(base=True)))
     check_true("a string is not an angle", not mind.is_valid_command(mutate(base="180")))
 
@@ -165,24 +165,24 @@ def test_local_parser():
         ("down-middle", {"action": "move", "direction": "down-middle", "base": 90, "joint1": 60, "joint2": -90, "joint3": -60, "gripper": None}),
         ("move up and to the left", {"action": "move", "direction": "up-left", "base": 135, "joint1": 60, "joint2": -30, "joint3": 0, "gripper": None}),
         ("Go down right", {"action": "move", "direction": "down-right", "base": 45, "joint1": 60, "joint2": -90, "joint3": -60, "gripper": None}),
-        ("open the gripper", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
-        ("close the hand", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0}),
+        ("open the gripper", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0}),
+        ("close the hand", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
         ("open the gripper halfway", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.5}),
-        ("Open the fingers 75 percent", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.75}),
+        ("Open the fingers 75 percent", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.25}),
         ("rotate the base to ninety degrees", {"action": "turn", "direction": "default", "base": 90, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Move the base to 135", {"action": "turn", "direction": "default", "base": 135, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("set joint two to minus sixty", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": -60, "joint3": None, "gripper": None}),
-        ("Put J1 at 60, J2 at 30, and open the fingers", {"action": "move", "direction": "default", "base": None, "joint1": 60, "joint2": 30, "joint3": None, "gripper": 1}),
+        ("Put J1 at 60, J2 at 30, and open the fingers", {"action": "move", "direction": "default", "base": None, "joint1": 60, "joint2": 30, "joint3": None, "gripper": 0}),
         ("set both joints to zero", {"action": "move", "direction": "default", "base": None, "joint1": 0, "joint2": 0, "joint3": 0, "gripper": None}),
-        ("turn left and open the gripper", {"action": "turn", "direction": "left", "base": 135, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
+        ("turn left and open the gripper", {"action": "turn", "direction": "left", "base": 135, "joint1": None, "joint2": None, "joint3": None, "gripper": 0}),
         ("stop", {"action": "stop", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Freeze", {"action": "stop", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
-        ("Grip firmly", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0}),
-        ("Release the object", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
-        ("Let go", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
-        ("Hold on", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.15}),
-        ("Squeeze gently", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.3}),
-        ("Make a fist", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0}),
+        ("Grip firmly", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
+        ("Release the object", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0}),
+        ("Let go", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0}),
+        ("Hold on", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.85}),
+        ("Squeeze gently", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.7}),
+        ("Make a fist", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 1}),
         ("Rotate the base halfway", {"action": "turn", "direction": "middle", "base": 90, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Go ahead and turn left", {"action": "turn", "direction": "left", "base": 135, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Go ahead and raise the arm", {"action": "tilt", "direction": "up", "base": None, "joint1": 60, "joint2": -30, "joint3": 0, "gripper": None}),
@@ -196,8 +196,8 @@ def test_local_parser():
         ("lift the arm and swing left", {"action": "move", "direction": "up-left", "base": 135, "joint1": 60, "joint2": -30, "joint3": 0, "gripper": None}),
         ("Rotate the base to one hundred and thirty five degrees", {"action": "turn", "direction": "default", "base": 135, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
         ("Turn the base to one hundred twenty", {"action": "turn", "direction": "default", "base": 120, "joint1": None, "joint2": None, "joint3": None, "gripper": None}),
-        ("Set joint three to minus thirty and close the gripper", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": -30, "gripper": 0}),
-        ("Move the first joint to 90 and the second to 90, fingers 25 percent open", {"action": "move", "direction": "default", "base": None, "joint1": 90, "joint2": 90, "joint3": None, "gripper": 0.25}),
+        ("Set joint three to minus thirty and close the gripper", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": -30, "gripper": 1}),
+        ("Move the first joint to 90 and the second to 90, fingers 25 percent open", {"action": "move", "direction": "default", "base": None, "joint1": 90, "joint2": 90, "joint3": None, "gripper": 0.75}),
         ("Move the arm to base 45, joint1 60, joint2 30, gripper 50", {"action": "move", "direction": "default", "base": 45, "joint1": 60, "joint2": 30, "joint3": None, "gripper": 0.5}),
         ("set the gripper to 0.5", {"action": "move", "direction": "default", "base": None, "joint1": None, "joint2": None, "joint3": None, "gripper": 0.5}),
     ]
@@ -442,7 +442,7 @@ def test_state_handling():
             check("state loads", mind.load_state(), {"base": 45, "joint1": 45, "joint2": 30, "joint3": 30, "gripper_roll": 0, "gripper": 0.25})
 
             mind._write_json(mind.STATE_FILE, {"gripper": 100})
-            check("legacy gripper percentages load as fractions", mind.load_state()["gripper"], 1)
+            check("legacy gripper percentages load as closure", mind.load_state()["gripper"], 0)
 
             mind._write_json(mind.STATE_FILE, {"base": 45, "joint1": 45, "joint2": 30, "joint3": 30, "gripper_roll": 0, "gripper": 0.25})
             mind.save_state(mind.resolve_command("turn", "left"))
@@ -560,7 +560,7 @@ def test_state_survives_a_realistic_session():
                 mind.save_state(command)
             check("the arm never loses a joint to null", mind.load_state(),
                   {"base": 45, "joint1": 60, "joint2": -90, "joint3": -60,
-                   "gripper_roll": 0, "gripper": 1})
+                   "gripper_roll": 0, "gripper": 0})
             check("every state value is a real number", all(mind._in_range(mind.load_state()[j], *mind.JOINT_RANGES[j]) for j in mind.ALL_JOINTS), True)
         finally:
             mind.STATE_FILE = original

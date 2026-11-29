@@ -50,10 +50,11 @@ Left and right hands are interchangeable: the same mapping is applied to whichev
 active. Handedness labels are only used to notice when a different hand takes over.
 
 All outputs are clamped to the shared limits in `robot_contract.py`; `gripper` is a
-normalized opening clamped to 0..1 (0 = closed, 1 = open). If a target is outside the
+normalized closure clamped to 0..1 (0 = fully open, 1 = closed). If a target is outside the
 reachable workspace or violates a joint limit, the
 previous pose is held instead of snapping. Older state files that used `gripper: 0..100`
-are converted to `0..1` when loaded; every write uses the normalized range.
+opening percentages are inverted to `0..1` closure when loaded; every write uses the
+normalized range.
 
 ### Calibration reference
 
@@ -217,7 +218,7 @@ jerky.
 | `joint2` | 90°/s |
 | `joint3` | 90°/s |
 | `gripper_roll` | 120°/s |
-| `gripper` | 1.0/s (full opening per second) |
+| `gripper` | 1.0/s (full closure range per second) |
 
 The controller applies a deadband, then EMA smoothing, then the rate limit on every 50 ms
 tick. If the arm feels laggy, raise `--ema`; if it feels jittery, lower `--ema` or raise
@@ -311,9 +312,9 @@ the previous pose is returned unchanged.
 
 ### 5. Gripper and smoothing
 
-- Pinch distance between the calibrated closed ratio and neutral ratio maps from 0 to the
-  captured baseline gripper value.
-- Pinching wider than neutral opens the gripper farther, up to 1.0.
+- Pinch distance between the calibrated closed ratio and neutral ratio maps from fully
+  closed (1.0) to the captured baseline gripper closure.
+- Pinching wider than neutral moves the gripper toward fully open (0.0).
 - Smoothing is wrap-aware for `base` and `gripper_roll`, linear for the other joints.
 - The gripper uses a `0.01` deadband because its range is 0..1; the joint angles keep the
   degree-sized `--deadband` value.

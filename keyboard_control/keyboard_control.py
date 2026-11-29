@@ -91,9 +91,9 @@ JOG_KEYS: Dict[str, tuple[str, float]] = {
     "DOWN": ("joint3", -1.0),
     "LEFT": ("gripper_roll", -1.0),
     "RIGHT": ("gripper_roll", 1.0),
-    "LSHIFT": ("gripper", 1.0),
-    "RSHIFT": ("gripper", 1.0),
-    "V": ("gripper", -1.0),
+    "LSHIFT": ("gripper", -1.0),
+    "RSHIFT": ("gripper", -1.0),
+    "V": ("gripper", 1.0),
 }
 
 # Tk keysym names are lower-case in ``event.keysym``.  These helpers live here
@@ -351,7 +351,7 @@ Controls:
   Q / E          joint2 tilt + / -
   Up / Down      joint3 tilt + / -
   Left / Right   gripper roll - / +
-  Shift / V      gripper open / close (1 -> 0)
+  Shift / V      gripper open / close (0 -> 1)
   R              reset to the pose captured at startup
   H              move smoothly to the default/home pose
   P              print the current pose once
@@ -376,7 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--roll-speed", type=float, default=90.0,
                         help="degrees per second for gripper roll (default: 90)")
     parser.add_argument("--grip-speed", type=float, default=0.8,
-                        help="normalized opening per second (default: 0.8)")
+                        help="normalized closure per second (default: 0.8)")
     parser.add_argument("--dry-run", action="store_true",
                         help="show the pose without writing any state file")
     return parser

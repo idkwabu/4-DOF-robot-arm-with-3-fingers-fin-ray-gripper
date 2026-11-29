@@ -51,7 +51,11 @@ class RobotArmFacadeTests(unittest.TestCase):
         self.assertEqual(len(two_finger_pose.fingertips), 2)
         self.assertEqual(two_finger_pose.grip_point, three_finger_point)
 
-        closed = ra.gripper_pose(*pose, config=config, opening=0.0)
+        opened = ra.gripper_pose(*pose, config=config, opening=0.0)
+        self.assertAlmostEqual(opened.spread, config.finger_opening_deg)
+
+        closed = ra.gripper_pose(*pose, config=config, opening=1.0)
+        self.assertAlmostEqual(closed.spread, 0.0)
         for tip in closed.fingertips:
             self.assertLess(math.dist(tip.coords(), closed.grip_point.coords()), 1e-9)
 
@@ -669,7 +673,7 @@ class RobotArmGuiTests(unittest.TestCase):
         app._anim_frames = ()
         app._current_angles = ra.HOME_ANGLES
         app._current_target = None
-        app._current_opening = 1.0
+        app._current_opening = 0.0
         app.canvas = SimpleNamespace(draw_idle=lambda: None)
         draws = []
         app._draw = lambda *args, **kwargs: draws.append(app.view_limits)

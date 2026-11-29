@@ -40,8 +40,8 @@ validateattributes(startGui, {'logical','numeric'}, {'scalar'});
 validateattributes(stopTime, {'numeric'}, {'scalar','real','positive','finite'});
 validateattributes(moveDuration, {'numeric'}, {'scalar','real','positive','finite'});
 
-gripperClosedDeg = 0;
-gripperOpenDeg = 59.3;
+gripperOpenDeg = 0;
+gripperClosedDeg = 59.3;
 jointNames = {
     'base_yaw_joint'
     'shoulder_pitch_joint'
@@ -79,7 +79,7 @@ if startGui
 end
 
 waitForStateFile(stateFile, 30);
-initialPose = readDumePose(stateFile, gripperClosedDeg, gripperOpenDeg);
+initialPose = readDumePose(stateFile, gripperOpenDeg, gripperClosedDeg);
 
 sourceModelName = 'dum_e_simscape_generated';
 sourceModelFile = fullfile(modelFolder, [sourceModelName '.slx']);
@@ -109,7 +109,7 @@ model = liveModelName;
 
 set_param([model '/MechanismConfiguration'], 'GravityVector', '[0 0 0]');
 configureContinuousInputs(model, jointNames, initialPose, stateFile, ...
-    gripperClosedDeg, gripperOpenDeg, moveDuration);
+    gripperOpenDeg, gripperClosedDeg, moveDuration);
 set_param(model, ...
     'StopTime', sprintf('%.9g', stopTime), ...
     'EnablePacing', 'on', ...
@@ -120,12 +120,12 @@ fprintf('Saved the configured live model: %s\n', liveModelFile);
 
 open_system(model);
 fprintf(['Starting one continuous Simscape run; DUM-E poses are sampled from:\n%s\n' ...
-    'Gripper 0-1 maps to the v2 servo range %.1f to %.1f degrees.\n' ...
+    'Gripper 0 (open) -> %.1f deg, 1 (closed) -> %.1f deg on the v2 servo.\n' ...
     'The original CAD gripper closures are preserved and the servo drives the linkage.\n' ...
     'Simulation waits between poses and paces each move for visible animation over %.2f simulated seconds.\n' ...
     'Gravity is disabled for stable live pose tracking.\n' ...
     'Press Ctrl+C in MATLAB to stop.\n'], ...
-    stateFile, gripperClosedDeg, gripperOpenDeg, moveDuration);
+    stateFile, gripperOpenDeg, gripperClosedDeg, moveDuration);
 sim(model);
 end
 
@@ -254,9 +254,9 @@ end
 
 function target = readTargetPose(block)
 stateFile = block.DialogPrm(1).Data;
-closedDeg = block.DialogPrm(4).Data;
-openDeg = block.DialogPrm(5).Data;
-target = readDumePose(stateFile, closedDeg, openDeg);
+openDeg = block.DialogPrm(4).Data;
+closedDeg = block.DialogPrm(5).Data;
+target = readDumePose(stateFile, openDeg, closedDeg);
 end
 
 function state = updateTrajectoryCoefficients(state, duration)
@@ -292,7 +292,7 @@ end
 
 function configureContinuousInputs( ...
         model, jointNames, initialPose, stateFile, ...
-        gripperClosedDeg, gripperOpenDeg, moveDuration)
+        gripperOpenDeg, gripperClosedDeg, moveDuration)
 for k = 1:numel(jointNames)
     joint = [model '/' jointNames{k}];
     set_param(joint, ...
@@ -316,7 +316,7 @@ set_param(model, 'SimulationCommand', 'update');
 
 stateFileExpr = [char(39) strrep(stateFile, char(39), [char(39) char(39)]) char(39)];
 parameters = sprintf('%s, %.16g, %.16g, %.16g, %.16g', ...
-    stateFileExpr, 0.02, moveDuration, gripperClosedDeg, gripperOpenDeg);
+    stateFileExpr, 0.02, moveDuration, gripperOpenDeg, gripperClosedDeg);
 add_block('simulink/User-Defined Functions/Level-2 MATLAB S-Function', ...
     [model '/DumeLivePoseSource'], ...
     'FunctionName', 'follow_dume_v2', ...
@@ -385,7 +385,7 @@ end
 set_param(model, 'SimulationCommand', 'update');
 end
 
-function pose = readDumePose(stateFile, gripperClosedDeg, gripperOpenDeg)
+function pose = readDumePose(stateFile, gripperOpenDeg, gripperClosedDeg)
 % The GUI rewrites the state file while the simulation is running.  Retry a
 % few times so a transient file-lock or partial write never stops the sim.
 lastError = [];
@@ -416,9 +416,10 @@ for k = 1:numel(fields)
             'DUM-E pose has an invalid or out-of-range "%s" value.', name);
     end
     value = state.(name);
-    % Older state files stored the opening as 0..100.
+    % Older state files stored the opening as 0..100; the new closure value
+    % is the inverse of that percentage.
     if k == numel(fields) && value > 1
-        value = value / 100;
+        value = 1 - value / 100;
     end
     if value < ranges(k,1) || value > ranges(k,2)
         error('DumePose:InvalidJoint', ...
@@ -427,8 +428,8 @@ for k = 1:numel(fields)
     values(k) = value;
 end
 armPoseDeg = values(1:5) .* [-1 1 1 1 1] + [0 -90 0 0 0];
-gripperServoDeg = gripperClosedDeg + ...
-    values(6)*(gripperOpenDeg-gripperClosedDeg);
+gripperServoDeg = gripperOpenDeg + ...
+    values(6)*(gripperClosedDeg-gripperOpenDeg);
 pose = deg2rad([armPoseDeg gripperServoDeg]).';
 end
 

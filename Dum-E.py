@@ -22,7 +22,7 @@ against and that ``robot_state.json`` already stores:
     joint2 -150 .. 150   link L2 RELATIVE to L1
     joint3 -120 .. 120   link L3 RELATIVE to L2
     joint4 -180 .. 180   wrist/tool roll about the tool axis (legacy gripper_roll)
-    gripper   0 .. 1     0 = closed, 1 = open (normalized opening)
+    gripper   0 .. 1     0 = fully open, 1 = closed (normalized closure)
 
 Run it with:
 
@@ -117,7 +117,7 @@ ANGLE_JOINTS = (("theta_base", "base"), ("joint1", "joint1"),
                 ("joint4", "joint4"))
 
 # The side panel shows each physical control once: joint4 replaces the legacy
-# gripper_roll row, and gripper is the normalized opening (0 = closed, 1 = open).
+# gripper_roll row, and gripper is the normalized closure (0 = open, 1 = closed).
 POSE_KEYS = ("base", "joint1", "joint2", "joint3", "joint4", "gripper")
 POSE_LABELS = {
     "base": "Base", "joint1": "J1", "joint2": "J2", "joint3": "J3",
@@ -285,7 +285,7 @@ def gripper_spread(opening: float | None, config: ra.RobotConfig = CONFIG) -> fl
 
 
 def forward_kinematics(
-    angles: JointAngles, opening: float | None = 1.0,
+    angles: JointAngles, opening: float | None = 0.0,
     config: ra.RobotConfig = CONFIG,
 ) -> CartesianPoint:
     """World position of the grip point for a pose."""
@@ -297,7 +297,7 @@ def forward_kinematics(
 
 
 def gripper_pose(
-    angles: JointAngles, opening: float | None = 1.0,
+    angles: JointAngles, opening: float | None = 0.0,
     config: ra.RobotConfig = CONFIG,
 ) -> GripperPose:
     """Every joint origin, the tool axis and the fingertips for a pose."""
@@ -313,7 +313,7 @@ def gripper_pose(
 
 def inverse_kinematics(
     x: float, y: float, z: float, joint2_up: bool = True,
-    joint3: float | str = "auto", opening: float | None = 1.0,
+    joint3: float | str = "auto", opening: float | None = 0.0,
     config: ra.RobotConfig = CONFIG, gripper_roll: float = 0.0,
 ) -> JointAngles:
     """Solve for the joint angles that put the grip point on (x, y, z)."""
@@ -349,7 +349,7 @@ def inverse_kinematics(
 
 def is_reachable(
     x: float, y: float, z: float, joint3: float | str = "auto",
-    opening: float | None = 1.0, config: ra.RobotConfig = CONFIG,
+    opening: float | None = 0.0, config: ra.RobotConfig = CONFIG,
 ) -> bool:
     """True when a limit-valid grip-point pose exists for the target."""
     if not all(math.isfinite(value) for value in (x, y, z)):
@@ -367,7 +367,7 @@ def _forearm(joint3: float, opening: float | None, config: ra.RobotConfig = CONF
 
 
 def verify_fk_ik(
-    samples: int = 20, opening: float | None = 1.0,
+    samples: int = 20, opening: float | None = 0.0,
     config: ra.RobotConfig = CONFIG,
 ) -> str:
     """Round-trip random poses and report the worst error in Dum-E's format."""
@@ -418,7 +418,7 @@ interpolate_opening = ra.interpolate_opening
 
 def animation_limits(
     frames: Iterable[JointAngles],
-    opening: float | Sequence[float] | None = 1.0,
+    opening: float | Sequence[float] | None = 0.0,
     target: CartesianPoint | None = None,
     config: ra.RobotConfig = CONFIG,
 ) -> Limits:
@@ -472,7 +472,7 @@ def animation_limits(
 
 
 def draw_robot(
-    axis_view, angles: JointAngles, opening: float | None = 1.0,
+    axis_view, angles: JointAngles, opening: float | None = 0.0,
     config: ra.RobotConfig = CONFIG, target: CartesianPoint | None = None,
     fixed_limits: Limits | None = None,
     grid_span: float | None = None,
@@ -646,7 +646,7 @@ class DumEApp:
                                  "auto", 1, 0, self)
         self._grid_compact_combo(grid, f"{prefix}_mode", "J2 pose", ("up", "down"),
                                  "up", 1, 1, self)
-        self._grid_compact_field(grid, f"{prefix}_open_t", "Grip 0..1", "1.0",
+        self._grid_compact_field(grid, f"{prefix}_open_t", "Grip 0..1", "0.0",
                                  1, 2, self, (0.0, 1.0))
         self._grid_compact_field(grid, f"{prefix}_roll_t", "J4 roll", "",
                                  2, 0, self, JOINT_LIMITS["gripper_roll"])
@@ -656,7 +656,7 @@ class DumEApp:
         return grid
 
     def _joint_values(self, parent, prefix: str, base="45.0", j1="30.0",
-                      j2="-20.0", j3="-60.0", roll="0.0", opening="1.0",
+                      j2="-20.0", j3="-60.0", roll="0.0", opening="0.0",
                       j3_name=None, j4_name=None, open_name=None,
                       roll_alias=None, compact=False):
         """Build the six editable values as one aligned ``3 x 2`` grid.

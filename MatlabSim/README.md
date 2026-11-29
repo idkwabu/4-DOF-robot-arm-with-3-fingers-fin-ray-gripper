@@ -168,7 +168,7 @@ finite and inside its expected range:
 | `joint2` | `-150..150` deg | `elbow_pitch_joint` | `elbow_pitch` | unchanged |
 | `joint3` | `-120..120` deg | `wrist_pitch_joint` | `wrist_pitch` | unchanged |
 | `gripper_roll` | `-180..180` deg | `wrist_roll_joint` | `wrist_roll` | unchanged |
-| `gripper` | `0..1` | `gripper_servo_pivot_joint` | `gripper_slide` | see below |
+| `gripper` | `0..1` (0 open, 1 closed) | `gripper_servo_pivot_joint` | `gripper_slide` | see below |
 
 In code the first five are:
 
@@ -183,10 +183,10 @@ matching the URDF declaration.
 
 Gripper mapping:
 
-- **v2:** `gripper = 0..1` → servo `0..59.3 deg` → radians.
-- **v3:** `gripper = 0..1` → slider `-0.009..0.010 m` (i.e. `-9..10 mm`).
+- **v2:** `gripper = 0` (open) → servo `0 deg`; `gripper = 1` (closed) → `59.3 deg`, then radians.
+- **v3:** `gripper = 0` (open) → slider `-0.009 m`; `gripper = 1` (closed) → `0.010 m` (`-9..10 mm`).
 
-Older state files that used `gripper = 0..100` are divided by 100 on read.
+Older state files that used `gripper = 0..100` opening percentages are inverted on read.
 
 The file is read with up to five attempts, 10 ms apart, to survive a transient
 lock or partial write while the GUI is rewriting it.
@@ -255,12 +255,12 @@ runner file itself (`follow_dume_v2` / `follow_dume_v3`). It is created with fiv
 dialog parameters:
 
 ```text
-'<stateFile>', 0.02, <moveDuration>, <gripperLow>, <gripperHigh>
+'<stateFile>', 0.02, <moveDuration>, <gripperOpen>, <gripperClosed>
 ```
 
 - sample time `0.02 s` (50 Hz, hard-coded),
 - move duration (default `0.5 s`),
-- gripper endpoints (deg for v2, metres for v3).
+- gripper endpoints in open-then-closed order (deg for v2, metres for v3).
 
 It has **0 inputs and 3 outputs**, each a 6-element real double vector:
 position, velocity, acceleration. Two Dworks of length `10*6 + 1 = 61` store
@@ -357,9 +357,10 @@ singular whenever the servo moved.
 
 Calibration notes from the v2 README:
 
-- GUI `gripper = 0` → servo `0 deg` → fingers closed, matching the Python model.
-- GUI `gripper = 1` → servo `59.3 deg` → about `30 deg` finger swing, matching
-  `FINGER_OPENING_DEG` in `movements/robot_arm.py`.
+- Shared contract: `gripperOpenDeg = 0`, `gripperClosedDeg = 59.3`. The numeric servo
+  endpoints are unchanged; only their labels follow the Python closure convention.
+- The `59.3 deg` endpoint is the same CAD calibration point as before, about `30 deg`
+  of finger swing and matching `FINGER_OPENING_DEG` in `movements/robot_arm.py`.
 - Do **not** drive the servo below `0 deg`; the linkage approaches a singularity
   near `-60 deg` where a finger flips and the solver can fail.
 
@@ -393,8 +394,8 @@ They are built the same way as v2 — JSON frame transforms plus top-level
 clean-source check is slightly stricter: it verifies the closure blocks really
 are `sm_lib/Joints/Spherical Joint` references.
 
-The slider limits come from Fusion (converted cm → m) and map directly from
-GUI `gripper = 0..1` to `-9..10 mm`.
+The slider limits come from Fusion (converted cm → m) and map directly from the
+shared gripper closure to `-9..10 mm`: `0` (open) → `-9 mm`, `1` (closed) → `10 mm`.
 
 ---
 

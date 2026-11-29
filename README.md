@@ -57,7 +57,7 @@ from each joint's logical range to the hobby-servo range of 0..180 degrees.
 ### Running the servo controller
 
 Install `pyserial`, connect six servos to Arduino pins **3, 5, 6, 9, 10, and 11** in the
-order base, joint1, joint2, joint3, gripper_roll, gripper opening, and upload
+order base, joint1, joint2, joint3, gripper_roll, gripper closure, and upload
 `irl/irl.ino`. The sketch reads one comma-separated line of six servo angles (0..180) at
 115200 baud, applies the full line, and replies `OK` or `ERR`. It attaches the servos on
 receipt of the first valid pose.
@@ -84,8 +84,9 @@ The watcher reads the root `robot_state.json` by default and sends each changed 
 default, or `--poll SECONDS` to change the 0.1-second polling interval. It validates each
 joint against its logical limits and linearly maps the whole logical range to 0..180:
 base -180..180, shoulder/joint1 0..180 (identity), elbow/joint2 -150..150, wrist/joint3 -120..120,
-gripper_roll -180..180, and gripper opening 0..1 (0 = closed, 1 = open). Older state files
-that stored the gripper as 0..100 are normalized on read. Older state files without
+gripper_roll -180..180, and gripper closure 0..1 (0 = fully open, 1 = closed). Older state
+files that stored the gripper as 0..100 opening percentages are inverted on read. Older
+state files without
 `gripper_roll` default it to 0°. These are
 generic mappings, not hardware calibration: adjust servo direction, neutral point, and
 mechanical travel for your specific arm before attaching linkages. Power servos from a
@@ -438,7 +439,7 @@ ra.forward_kinematics(45, 30, -20, -60, ra.DEFAULT_CONFIG, 1.0)
 
 Measured from the `joint1` pivot at `(0, 0, L0)`, **not** from the world origin. The
 envelope depends on `joint3`, because the effective forearm `m` is measured from `L2`
-along a direction set by `joint3`. It does **not** depend on the gripper opening — the
+along a direction set by `joint3`. It does **not** depend on the gripper closure — the
 grasp point is a fixed on-axis depth, so there is one envelope per `joint3`:
 
 | `joint3` | Reach |
@@ -872,8 +873,8 @@ six values to a root-level `robot_state.json` for convenient access. At startup 
 initializes that mirror from `mind/robot_state.json`; later GUI pose updates write both
 files. Command mode saves resolved commands; the joint-angle and XYZ modes save their
 validated pose when plotted or when an animation completes or is stopped. The stored
-gripper value is the normalized opening (0..1), matching the visualization's 0..1 input;
-legacy 0..100 values are accepted when reading an older file.
+gripper value is the normalized closure (0 = open, 1 = closed), matching the visualization's
+0..1 input; legacy 0..100 opening percentages are inverted when reading an older file.
 
 Both files are written through `_write_json()`, which serialises to a sibling `.tmp` file
 and then renames it into place. The rename is atomic, so a crash or a full disk cannot

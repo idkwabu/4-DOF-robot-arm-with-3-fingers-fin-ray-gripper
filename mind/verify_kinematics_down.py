@@ -189,7 +189,7 @@ def check_claw(copy):
 
     Four geometric properties, none of which read the solver's own arithmetic:
       * rigidity   -- each finger's centreline is one fixed-length curve;
-      * closure    -- at opening 0 the tips meet the on-axis grip point;
+      * closure    -- at gripper value 1 the tips meet the on-axis grip point;
       * decoupling -- the grip point does not move when the fingers swing;
       * travel     -- the fingers really do open, rather than being frozen.
     """
@@ -223,9 +223,9 @@ def check_claw(copy):
                 f"finger arc length {max(lengths):.4f} mm != {copy.finger_length:g} mm"
             )
 
-    # Closure: at opening 0 every fingertip meets the on-axis grip point.
-    grip = copy.point(copy.grip_point(angles, 0.0))
-    for index, path in enumerate(copy.paths(copy.pose(angles, 0.0))):
+    # Closure: at gripper value 1 every fingertip meets the on-axis grip point.
+    grip = copy.point(copy.grip_point(angles, 1.0))
+    for index, path in enumerate(copy.paths(copy.pose(angles, 1.0))):
         gap = math.dist(path[-1], grip)
         if gap > CLAW_TOL_MM:
             failures.append(f"closed finger {index + 1} tip is {gap:.4f} mm off the axis")
@@ -243,7 +243,7 @@ def check_claw(copy):
     # Travel: the fingers genuinely open, rather than being frozen.
     travel = max(
         math.dist(path[-1], grip)
-        for path in copy.paths(copy.pose(angles, 1.0))
+        for path in copy.paths(copy.pose(angles, 0.0))
     )
     if travel < 1.0:
         failures.append(f"fingers do not open: max tip travel {travel:.3f} mm")

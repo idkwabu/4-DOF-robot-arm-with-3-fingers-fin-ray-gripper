@@ -51,14 +51,14 @@ continuous transfer-function filters (position, velocity, acceleration); a
 sampled-and-held servo command loses the rod/finger constraints. The five arm
 joints keep their original direct command path.
 
-The GUI's gripper opening (`gripper: 0..1`) is mapped to
-the servo range `0..59.3 deg`. That range was calibrated against the CAD
-mechanism: servo `0 deg` holds the fingers at `0 deg` (closed, matching the
-Python model), and servo `59.3 deg` gives about `30 deg` of finger swing,
-matching `FINGER_OPENING_DEG` in `movements/robot_arm.py`. Legacy `gripper: 0..100`
-values in older state files are divided by 100 on read. Do not extend the
-servo below `0 deg` — the linkage reaches a singularity near `-60 deg` where
-one finger flips and the solver can fail and stop the simulation.
+The GUI's gripper closure (`gripper: 0..1`) uses the shared contract: `0` is open
+and `1` is closed. Those values map to the same numeric servo endpoints as
+before — `gripperOpenDeg = 0 deg`, `gripperClosedDeg = 59.3 deg`. That range was
+calibrated against the CAD mechanism; `59.3 deg` gives about `30 deg` of finger
+swing, matching `FINGER_OPENING_DEG` in `movements/robot_arm.py`. Legacy
+`gripper: 0..100` opening percentages in older state files are inverted on read.
+Do not extend the servo below `0 deg` — the linkage reaches a singularity near
+`-60 deg` where one finger flips and the solver can fail and stop the simulation.
 
 The source model is Y-up and uses `[0 -9.80665 0] m/s^2` gravity when imported.
 Its inertias are preliminary estimates, not measured physical properties.
@@ -110,7 +110,7 @@ pose = deg2rad([armPoseDeg gripperServoDeg]).';
 | `joint2` | deg → rad | `elbow_pitch_joint` | direct q/qd/qdd |
 | `joint3` | deg → rad | `wrist_pitch_joint` | direct q/qd/qdd |
 | `gripper_roll` | deg → rad | `wrist_roll_joint` | direct q/qd/qdd |
-| `gripper` | `0..1` → `0..59.3 deg` → rad | `gripper_servo_pivot_joint` | **filtered** q/qd/qdd |
+| `gripper` | `0..1` (0 open, 1 closed) → `0..59.3 deg` → rad | `gripper_servo_pivot_joint` | **filtered** q/qd/qdd |
 
 The `-90 deg` shift maps the `0..180` state range to `[-pi/2, pi/2] rad`, so the
 runner overrides that joint's limits in the live model to match the URDF.
@@ -140,8 +140,8 @@ on the corresponding block in `dum_e_simscape_live.slx`:
 - `DumeLivePoseSource` — a Level-2 MATLAB S-function whose `FunctionName` is
   `follow_dume_v2`. Its parameters are
   `'<stateFile>', 0.02, <moveDuration>, 0, 59.3`: the JSON path, a 0.02 s
-  (50 Hz) sample time, the transition duration, and the closed/open servo
-  endpoints in degrees. The S-function callback is `setupPoseSource()` in this
+  (50 Hz) sample time, the transition duration, and the open/closed servo
+  endpoints (`0`, `59.3`) in degrees. The S-function callback is `setupPoseSource()` in this
   same `.m` file.
 - `DumeSplitPosition`, `DumeSplitVelocity`, `DumeSplitAcceleration` — three
   Demux blocks that split each 6-element vector into one scalar per joint.

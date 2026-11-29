@@ -40,7 +40,7 @@ class KeyboardControlTests(unittest.TestCase):
             state = kb.load_state(path)
 
         self.assertEqual(state["base"], 45.0)
-        self.assertEqual(state["gripper"], 1.0)
+        self.assertEqual(state["gripper"], 0.0)
         self.assertEqual(state["joint1"], kb.DEFAULT_STATE["joint1"])
 
     def test_load_state_falls_back_to_mind_copy(self):
@@ -101,15 +101,15 @@ class KeyboardControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             opened, _ = self.controller(directory, gripper=0.5)
             opened.tick(0.25, frozenset({"LSHIFT"}))
-            self.assertAlmostEqual(opened.pose["gripper"], 0.7)
+            self.assertAlmostEqual(opened.pose["gripper"], 0.3)
 
             closed, _ = self.controller(directory, gripper=0.5)
             closed.tick(0.25, frozenset({"V"}))
-            self.assertAlmostEqual(closed.pose["gripper"], 0.3)
+            self.assertAlmostEqual(closed.pose["gripper"], 0.7)
 
             right_shift, _ = self.controller(directory, gripper=0.5)
             right_shift.tick(0.25, frozenset({"RSHIFT"}))
-            self.assertAlmostEqual(right_shift.pose["gripper"], 0.7)
+            self.assertAlmostEqual(right_shift.pose["gripper"], 0.3)
 
             space, _ = self.controller(directory, gripper=0.5)
             space.tick(0.25, frozenset({"SPACE"}))

@@ -639,11 +639,12 @@ GRIPPER_AMOUNT = re.compile(
 
 
 GRIPPER_HALF = re.compile(r"\bhalf(?:way)?\b")
+# Values are normalized CLOSURE: 0 = fully open, 1 = closed.
 GRIPPER_VALUES = (
-    (re.compile(r"\b(?:gently|softly)\b"), 0.3),
-    (re.compile(r"\b(?:open|unclench|release|let\s+go|drop)\b"), 1.0),
-    (re.compile(r"\b(?:close|closed|clench|squeeze|fist|firmly)\b"), 0.0),
-    (re.compile(r"\b(?:grip|grab|hold)\b"), 0.15),
+    (re.compile(r"\b(?:gently|softly)\b"), 0.7),
+    (re.compile(r"\b(?:open|unclench|release|let\s+go|drop)\b"), 0.0),
+    (re.compile(r"\b(?:close|closed|clench|squeeze|fist|firmly)\b"), 1.0),
+    (re.compile(r"\b(?:grip|grab|hold)\b"), 0.85),
 )
 
 
@@ -655,8 +656,15 @@ def gripper_from_prompt(prompt: str) -> float | None:
     normalized = _normalize_prompt(prompt)
     amount = GRIPPER_AMOUNT.search(normalized)
     if amount:
-        value = float(next(group for group in amount.groups() if group is not None))
-        value = normalize_gripper_value(value)
+        raw = float(next(group for group in amount.groups() if group is not None))
+        value = normalize_gripper_value(raw)
+        # Percentages are opening amounts and are already inverted by
+        # normalize_gripper_value.  A fractional value beside an "open" gesture
+        # is also an opening amount, so convert it to closure here.
+        if raw <= 1.0 and re.search(
+            r"\b(?:open|unclench|release|let\s+go|drop)\b", normalized
+        ):
+            value = None if value is None else 1.0 - value
         if _in_range(value, *JOINT_RANGES["gripper"]):
             return _number(cast(float, value))
     # "halfway" is only a gripper value when the gripper is actually named;
