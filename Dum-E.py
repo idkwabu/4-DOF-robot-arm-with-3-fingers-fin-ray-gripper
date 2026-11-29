@@ -88,22 +88,13 @@ from gui_widgets import (  # noqa: E402
     _same_pose,
 )
 
-ALL_JOINTS = brain.ALL_JOINTS
 DEFAULT_STATE = brain.DEFAULT_STATE
 HELP_TEXT = brain.HELP_TEXT
 JOINT_RANGES = brain.JOINT_RANGES
 MOVE_ACTIONS = brain.MOVE_ACTIONS
-SYSTEM_PROMPT = brain.SYSTEM_PROMPT
 MODEL_PATH = brain.MODEL_PATH
-PROMPT_FILE = brain.PROMPT_FILE
 build_local_command = brain.build_local_command
-coerce_action = brain.coerce_action
 is_valid_command = brain.is_valid_command
-local_overrides = brain.local_overrides
-parse_intent = brain.parse_intent
-resolve_command = brain.resolve_command
-_in_range = brain._in_range
-_number = brain._number
 
 # Shared with mind/mind.py and the previous GUI, so whichever program the
 # hardware is watching, both brains write the same command and the same pose.
@@ -218,7 +209,6 @@ class RobotConfig(ra.RobotConfig):
 
 JointAngles = ra.JointAngles
 CartesianPoint = ra.CartesianPoint
-GripperPose = ra.FingerGripper
 
 
 class RobotView(ra.RobotView):
@@ -239,21 +229,10 @@ class RobotView(ra.RobotView):
             grid_span=grid_span,
         )
 
-L0 = ra.L0
-L1 = ra.L1
-L2 = ra.L2
-L3 = ra.L3
 FINGER_LENGTH = ra.FINGER_LENGTH
-FINGER_CURL_DEG = ra.FINGER_CURL_DEG
-FINGER_ARC_RADIUS = ra.FINGER_ARC_RADIUS
-FINGER_BASE_RADIUS = ra.FINGER_BASE_RADIUS
 GRIP_DEPTH = ra.GRIP_DEPTH
-FINGER_PATH_SAMPLES = ra.FINGER_PATH_SAMPLES
-STEM_DOWN_ANGLE_DEG = ra.STEM_DOWN_ANGLE_DEG
 BASE_RADIUS_MM = ra.BASE_RADIUS_MM
-VIZ_ANIM_FRAMES = ra.VIZ_ANIM_FRAMES
 VIZ_ANIM_FRAME_MS = ra.VIZ_ANIM_FRAME_MS
-REACH_EPSILON_MM = ra.REACH_EPSILON_MM
 POSITION_TOLERANCE_MM = 0.5
 
 CONFIG = RobotConfig()
@@ -279,12 +258,6 @@ def _require_limits(angles: JointAngles, config: ra.RobotConfig = CONFIG) -> Non
         )
 
 
-def gripper_spread(opening: float | None, config: ra.RobotConfig = CONFIG) -> float:
-    """Radians a finger sits off the tool axis."""
-    spread, _, _, _ = ra._gripper_pose_params(config, opening)
-    return spread
-
-
 def forward_kinematics(
     angles: JointAngles, opening: float | None = 0.0,
     config: ra.RobotConfig = CONFIG,
@@ -300,7 +273,7 @@ def forward_kinematics(
 def gripper_pose(
     angles: JointAngles, opening: float | None = 0.0,
     config: ra.RobotConfig = CONFIG,
-) -> GripperPose:
+) -> ra.FingerGripper:
     """Every joint origin, the tool axis and the fingertips for a pose."""
     _require_limits(angles, config)
     pose = ra.gripper_pose(
@@ -348,20 +321,6 @@ def inverse_kinematics(
     return pose
 
 
-def is_reachable(
-    x: float, y: float, z: float, joint3: float | str = "auto",
-    opening: float | None = 0.0, config: ra.RobotConfig = CONFIG,
-) -> bool:
-    """True when a limit-valid grip-point pose exists for the target."""
-    if not all(math.isfinite(value) for value in (x, y, z)):
-        return False
-    try:
-        inverse_kinematics(x, y, z, opening=opening, config=config, joint3=joint3)
-    except ValueError:
-        return False
-    return True
-
-
 def _forearm(joint3: float, opening: float | None, config: ra.RobotConfig = CONFIG):
     """Effective forearm length and direction for a wrist angle in radians."""
     return ra.forearm_for_joint3(joint3, config, opening)
@@ -376,7 +335,6 @@ def verify_fk_ik(
 
     if samples < 1:
         raise ValueError("samples must be at least 1.")
-    gripper_spread(opening, config)
     rng = random.Random(7)
     worst = 0.0
     solved = 0
@@ -472,17 +430,6 @@ def animation_limits(
     )
 
 
-def draw_robot(
-    axis_view, angles: JointAngles, opening: float | None = 0.0,
-    config: ra.RobotConfig = CONFIG, target: CartesianPoint | None = None,
-    fixed_limits: Limits | None = None,
-    grid_span: float | None = None,
-) -> list:
-    """Render the arm, the fixed L0 column and the coordinate triad."""
-    return RobotView(axis_view, config).draw(
-        angles, target=target, opening=opening, fixed_limits=fixed_limits,
-        grid_span=grid_span,
-    )
 # =====================================================================
 # 3. TKINTER WORKFLOW
 # =====================================================================
@@ -589,7 +536,6 @@ class DumEApp:
         self._anim_idx = 0
         self._anim_job = None
         self._anim_target = None
-        self._anim_opening: Optional[float] = None
         self._anim_stop_requested = False
         self._anim_start = 0.0
         self._anim_tick = 0
@@ -1685,7 +1631,6 @@ class DumEApp:
             self.view_limits = self._anim_limits
         self._anim_idx = 0
         self._anim_target = target
-        self._anim_opening = target_opening
         self._anim_stop_requested = False
         self._anim_start = time.perf_counter()
         self._anim_tick = 1
