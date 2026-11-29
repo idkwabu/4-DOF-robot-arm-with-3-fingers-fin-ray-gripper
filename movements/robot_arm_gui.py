@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import contextlib
 import io
-import json
 import math
 import time
 import tkinter as tk
@@ -48,8 +47,6 @@ from gui_view import (  # noqa: E402
 )
 from gui_widgets import (
     UI_FONT,
-    UI_PAD_X,
-    UI_PAD_Y,
     _Field,
     _Output,
     _SpinField,
@@ -58,10 +55,7 @@ from gui_widgets import (
     _same_opening,
     _same_pose,
     grid_combo,
-    grid_compact_combo,
-    grid_compact_field,
     grid_field,
-    grid_joint_field,
     joint_values_grid,
     target_values_grid,
 )
@@ -72,9 +66,9 @@ from view_limits import (
     ZOOM_IN_FACTOR,
     ZOOM_OUT_FACTOR,
     origin_centered_limits,
-    span,
-    zoom_limits,
-    zoom_within_bounds,
+    span,  # re-exported for tests and older callers
+    zoom_limits,  # re-exported for tests and older callers
+    zoom_within_bounds,  # re-exported for tests and older callers
 )
 
 import matplotlib
@@ -210,32 +204,10 @@ class RobotArmApp:
                    sticky="ew", label_width=18, font=UI_FONT, expand=True)
 
     @staticmethod
-    def _grid_joint_field(parent, name: str, label: str, default: str,
-                          limits: tuple[float, float], row: int, column: int,
-                          owner) -> None:
-        grid_joint_field(parent, name, label, default, limits,
-                         row, column, owner)
-
-    @staticmethod
     def _grid_combo(parent, name: str, label: str, values, default: str,
                     row: int, column: int, owner, width: int = 10) -> None:
         grid_combo(parent, name, label, values, default, row, column, owner,
                    width=width)
-
-    @staticmethod
-    def _grid_compact_field(parent, name: str, label: str, default: str,
-                            row: int, column: int, owner,
-                            limits: Optional[tuple[float, float]] = None) -> None:
-        """Place a target field with the same metrics as the joint fields."""
-        grid_compact_field(parent, name, label, default, row, column, owner,
-                           limits=limits)
-
-    @staticmethod
-    def _grid_compact_combo(parent, name: str, label: str, values, default: str,
-                            row: int, column: int, owner) -> None:
-        """Place a target combo with the same label/value metrics as joints."""
-        grid_compact_combo(parent, name, label, values, default,
-                           row, column, owner)
 
     def _target_values(self, parent, prefix: str, j3_name: Optional[str] = None,
                        columns: int = 2):

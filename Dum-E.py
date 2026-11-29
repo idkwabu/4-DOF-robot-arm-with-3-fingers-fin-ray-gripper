@@ -55,8 +55,6 @@ from view_limits import (
     ZOOM_OUT_FACTOR,
     origin_centered_limits,
     span,
-    zoom_limits,
-    zoom_within_bounds,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -92,9 +90,6 @@ from gui_widgets import (  # noqa: E402
     _opt_opening,
     _req_float,
     _same_pose,
-    grid_compact_combo,
-    grid_compact_field,
-    grid_joint_field,
     joint_values_grid,
     target_values_grid,
     new_canvas as _new_canvas,
@@ -349,36 +344,6 @@ class DumEApp:
         self._model_worker_thread.start()
 
     # -- shared layout ------------------------------------------------
-    @staticmethod
-    def _grid_joint_field(parent, name: str, label: str, default: str,
-                          limits: tuple[float, float], row: int, column: int,
-                          owner) -> None:
-        grid_joint_field(
-            parent, name, label, default, limits, row, column, owner,
-            top_pad_first_row=True,
-        )
-
-    @staticmethod
-    def _grid_compact_field(parent, name: str, label: str, default: str,
-                            row: int, column: int, owner,
-                            limits: Optional[tuple[float, float]] = None,
-                            columnspan: int = 1) -> None:
-        """Place a target field with the same metrics as the joint fields."""
-        grid_compact_field(
-            parent, name, label, default, row, column, owner, limits=limits,
-            columnspan=columnspan, top_pad_first_row=True,
-        )
-
-    @staticmethod
-    def _grid_compact_combo(parent, name: str, label: str, values, default: str,
-                            row: int, column: int, owner,
-                            columnspan: int = 1) -> None:
-        """Place a target combo with the same label/value metrics as joints."""
-        grid_compact_combo(
-            parent, name, label, values, default, row, column, owner,
-            columnspan=columnspan,
-        )
-
     def _target_values(self, parent, prefix: str, j3_name: Optional[str] = None):
         """Build the XYZ inputs as a compact grid matching ``_joint_values``."""
         return target_values_grid(
