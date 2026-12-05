@@ -45,8 +45,9 @@ rather than revolute joints — the rod ends stay attached to the finger
 frames, but the redundant axis-alignment constraint is removed, which made
 the three-loop mechanism singular and stopped the simulation whenever the
 gripper moved. Live mode disables gravity because the preliminary passive
-linkage can lose closure under gravity; the clean source model retains Y-up
-gravity. The sampled pose source is smoothed for the gripper servo by three
+linkage can lose closure under gravity; the clean source model remains Y-up,
+while the live follower rotates the CAD root into a Z-up world frame. The
+sampled pose source is smoothed for the gripper servo by three
 continuous transfer-function filters (position, velocity, acceleration); a
 sampled-and-held servo command loses the rod/finger constraints. The five arm
 joints keep their original direct command path.
@@ -60,8 +61,9 @@ swing, matching `FINGER_OPENING_DEG` in `movements/robot_arm.py`. Legacy
 Do not extend the servo below `0 deg` — the linkage reaches a singularity near
 `-60 deg` where one finger flips and the solver can fail and stop the simulation.
 
-The source model is Y-up and uses `[0 -9.80665 0] m/s^2` gravity when imported.
-Its inertias are preliminary estimates, not measured physical properties.
+The clean source model is Y-up and uses `[0 -9.80665 0] m/s^2` gravity when
+imported. The live follower rotates the root so world Z+ is up. Its inertias
+are preliminary estimates, not measured physical properties.
 This simulation does not send commands to robot hardware.
 
 ---

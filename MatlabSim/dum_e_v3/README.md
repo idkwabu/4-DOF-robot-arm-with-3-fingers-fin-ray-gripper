@@ -42,8 +42,9 @@ preserved as spherical joints, using the same singularity-avoidance approach
 as v2. Legacy `gripper: 0..100` opening percentages in older state files are
 inverted on read.
 Live mode disables gravity because the preliminary passive linkage can
-lose closure under gravity; the clean source retains Y-up gravity. Inertias are
-preliminary estimates, and this simulation does not send commands to hardware.
+lose closure under gravity; the clean source remains Y-up, while the live
+follower rotates the CAD root into a Z-up world frame. Inertias are preliminary
+estimates, and this simulation does not send commands to hardware.
 
 ---
 

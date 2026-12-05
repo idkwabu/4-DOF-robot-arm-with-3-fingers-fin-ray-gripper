@@ -108,6 +108,7 @@ loadLiveModel(liveModelFile);
 model = liveModelName;
 
 set_param([model '/MechanismConfiguration'], 'GravityVector', '[0 0 0]');
+orientRobotZUp(model);
 configureContinuousInputs(model, jointNames, initialPose, stateFile, ...
     gripperOpenDeg, gripperClosedDeg, moveDuration);
 set_param(model, ...
@@ -127,6 +128,33 @@ fprintf(['Starting one continuous Simscape run; DUM-E poses are sampled from:\n%
     'Press Ctrl+C in MATLAB to stop.\n'], ...
     stateFile, gripperOpenDeg, gripperClosedDeg, moveDuration);
 sim(model);
+end
+
+function orientRobotZUp(model)
+worldPorts = get_param([model '/World'], 'PortHandles');
+basePorts = get_param([model '/base_link'], 'PortHandles');
+baseLine = get_param(basePorts.LConn(1), 'Line');
+if baseLine == -1
+    error('DumeModel:MissingBaseFrame', ...
+        'Cannot find the World-to-base frame connection.');
+end
+delete_line(baseLine);
+
+transform = [model '/DumeRobotToZUp'];
+add_block('sm_lib/Frames and Transforms/Rigid Transform', transform, ...
+    'Position', [300 500 360 560]);
+set_param(transform, ...
+    'RotationMethod', 'RotationMatrix', ...
+    'RotationMatrix', mat2str([0 0 1; 1 0 0; 0 1 0], 16), ...
+    'TranslationMethod', 'Cartesian', ...
+    'TranslationCartesianOffset', '[0 0 0]', ...
+    'TranslationCartesianOffsetUnits', 'm');
+transformPorts = get_param(transform, 'PortHandles');
+add_line(model, worldPorts.RConn(1), transformPorts.LConn(1), ...
+    'autorouting', 'on');
+add_line(model, transformPorts.RConn(1), basePorts.LConn(1), ...
+    'autorouting', 'on');
+set_param(model, 'SimulationCommand', 'update');
 end
 
 function setupPoseSource(block)
