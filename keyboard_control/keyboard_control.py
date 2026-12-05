@@ -80,8 +80,8 @@ VK_CODES: Dict[str, int] = {
 JOG_KEYS: Dict[str, tuple[str, float]] = {
     "A": ("base", 1.0),
     "D": ("base", -1.0),
-    "W": ("joint1", 1.0),
-    "S": ("joint1", -1.0),
+    "W": ("joint1", -1.0),
+    "S": ("joint1", 1.0),
     "Q": ("joint2", 1.0),
     "E": ("joint2", -1.0),
     "UP": ("joint3", 1.0),
@@ -332,8 +332,8 @@ class KeyboardController:
 
 KEY_HELP = """\
 Controls:
-  A / D          base yaw - / +
-  W / S          joint1 tilt + / -
+  A / D          base yaw + / -
+  W / S          joint1 tilt - / +
   Q / E          joint2 tilt + / -
   Up / Down      joint3 tilt + / -
   Left / Right   gripper roll - / +

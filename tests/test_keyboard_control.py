@@ -82,8 +82,8 @@ class KeyboardControlTests(unittest.TestCase):
         cases = (
             ("A", "base", 1.0),
             ("D", "base", -1.0),
-            ("W", "joint1", 1.0),
-            ("S", "joint1", -1.0),
+            ("W", "joint1", -1.0),
+            ("S", "joint1", 1.0),
             ("Q", "joint2", 1.0),
             ("E", "joint2", -1.0),
             ("UP", "joint3", 1.0),
@@ -125,11 +125,11 @@ class KeyboardControlTests(unittest.TestCase):
     def test_joint1_clamps_at_both_ends_of_its_range(self):
         with tempfile.TemporaryDirectory() as directory:
             low, _ = self.controller(directory, joint1=0)
-            low.tick(0.2, frozenset({"S"}))
+            low.tick(0.2, frozenset({"W"}))
             self.assertEqual(low.pose["joint1"], 0.0)
 
             high, _ = self.controller(directory, joint1=180)
-            high.tick(0.2, frozenset({"W"}))
+            high.tick(0.2, frozenset({"S"}))
             self.assertEqual(high.pose["joint1"], 180.0)
 
     def test_opposing_keys_cancel_and_values_stay_in_range(self):
