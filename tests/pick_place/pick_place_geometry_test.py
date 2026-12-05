@@ -23,8 +23,8 @@ class SpawnMapTests(unittest.TestCase):
             ra.BASE_RADIUS_MM + BALL_RADIUS_MAX_MM + COLLISION_MARGIN_MM,
         )
         self.assertAlmostEqual(app.PICK_OUTER_RADIUS_MM, PICK_PLANE.max_radius)
-        self.assertGreater(app.PICK_OUTER_RADIUS_MM, 1000.0)
-        self.assertLess(app.PICK_OUTER_RADIUS_MM, 1074.05)
+        self.assertGreater(app.PICK_OUTER_RADIUS_MM, 900.0)
+        self.assertLess(app.PICK_OUTER_RADIUS_MM, 1100.34)
         self.assertGreater(app.MAP_LIMIT_MM, app.PICK_OUTER_RADIUS_MM)
 
     def test_reachable_spawn_accepts_any_coordinate_in_the_annulus(self) -> None:
@@ -210,7 +210,7 @@ class PhysicalCollisionTests(unittest.TestCase):
 
     def test_fingers_clear_ball_from_maximum_reach_pick(self) -> None:
         for radius in (BALL_RADIUS_MIN_MM, BALL_RADIUS_MAX_MM):
-            for degrees in range(0, 360, 90):
+            for degrees in range(0, 360, 15):
                 pick = (
                     PICK_PLANE.max_radius * math.cos(math.radians(degrees)),
                     PICK_PLANE.max_radius * math.sin(math.radians(degrees)),

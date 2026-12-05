@@ -170,12 +170,12 @@ class SharedControllerTests(unittest.TestCase):
 
         controller.set_joint3_mode("down")
 
-        self.assertEqual(changed, [("down", 625.0)])
+        self.assertEqual(changed, [("down", 550.0)])
         self.assertIsNone(controller.spawn_xy)
         self.assertEqual(controller.run_btn.state, "disabled")
-        self.assertIn("625 mm", controller.status.value)
+        self.assertIn("550 mm", controller.status.value)
         labels = [text.get_text() for text in controller.map_ax.texts]
-        self.assertIn("625 mm reachable limit", labels)
+        self.assertIn("550 mm reachable limit", labels)
         with self.assertRaises(ValueError):
             controller.set_joint3_mode("sideways")
 
@@ -340,7 +340,7 @@ class ActiveConfigTests(unittest.TestCase):
             ik = gui.make_ik(config)
             fk = gui.make_fk(config)
             for radius in (BALL_RADIUS_MIN_MM, BALL_RADIUS_MAX_MM):
-                for degrees in (0, 90, 180, 270):
+                for degrees in range(0, 360, 15):
                     pick = (
                         PICK_PLANE_DOWN.max_radius
                         * math.cos(math.radians(degrees)),
@@ -383,7 +383,7 @@ class ActiveConfigTests(unittest.TestCase):
         fk = gui.make_fk(config)
         checks = 0
         for radius in (BALL_RADIUS_MIN_MM, BALL_RADIUS_MAX_MM):
-            for degrees in (0, 90, 180, 270):
+            for degrees in range(0, 360, 15):
                 pick = (
                     PICK_PLANE.max_radius * math.cos(math.radians(degrees)),
                     PICK_PLANE.max_radius * math.sin(math.radians(degrees)),

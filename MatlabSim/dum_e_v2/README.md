@@ -66,6 +66,11 @@ imported. The live follower rotates the root so world Z+ is up. Its inertias
 are preliminary estimates, not measured physical properties.
 This simulation does not send commands to robot hardware.
 
+The base link's visual and collision mesh origins are offset by `+0.05 m` on
+CAD Y so the mesh bottom aligns with the ground after the live Y-up to Z-up
+rotation. The base-yaw and shoulder joint origins are unchanged; this corrects
+only the base mesh placement, not the kinematic frames.
+
 ---
 
 ## How the Python pose reaches a Simulink joint

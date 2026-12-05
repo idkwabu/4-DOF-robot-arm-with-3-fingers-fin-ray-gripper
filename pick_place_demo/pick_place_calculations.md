@@ -28,12 +28,12 @@ relative tilts in the radial/vertical plane.
 
 | Symbol | Value | Meaning |
 |---|---:|---|
-| `L0` | `100 mm` | Fixed vertical base link |
+| `L0` | `150 mm` | Fixed vertical base link; includes the 50 mm CAD base-yaw offset |
 | `L1` | `400 mm` | Upper arm |
 | `L2` | `300 mm` | Forearm |
-| `L3` | `250 mm` | Wrist stem |
-| `l_g` | `124.049 mm` | Fixed grip depth from wrist mount to ball centre |
-| `tool` | `374.049 mm` | `L3 + l_g`, rigid vector after `joint3` |
+| `L3` | `312.315 mm` | Wrist stem through the CAD finger-pivot plane |
+| `l_g` | `88.021 mm` | Fixed grip depth from wrist mount to ball centre |
+| `tool` | `400.336 mm` | `L3 + l_g`, rigid vector after `joint3` |
 | `R_base` | `50 mm` | Base platform radius |
 | `R_ball` | `20–40 mm` | Random sphere radius |
 | `R_finger` | `5 mm` | Finger tube radius |
@@ -43,7 +43,7 @@ relative tilts in the radial/vertical plane.
 
 ```text
 l_g = arc_radius * sin(curl)
-    = 124.0490014699032 mm
+    = 88.0214357317039 mm
 ```
 
 The grip point is the ball centre. It does **not** move when the fingers open
@@ -91,8 +91,8 @@ The outer radius depends on the selected J3 mode:
 
 | J3 mode | Outer radius | Reason |
 |---|---:|---|
-| `auto` | `1060 mm` | Free wrist can reach slightly beyond this; `1060` leaves margin |
-| `down` | `625 mm` | Grasp reaches to `625.60 mm`; far picks hover inward at `500 mm` |
+| `auto` | `925 mm` | Collision-tested operating cap for open-finger approach paths |
+| `down` | `550 mm` | Collision-tested cap; far picks hover inward at `500 mm` |
 
 The `auto` value was swept around the full circle at grasp and hover heights
 for every ball radius, for both 3-finger and 2-finger grippers.
@@ -212,7 +212,7 @@ No command JSON key changes between modes.
    This keeps the open fingers outside the ball until `Close`.
 5. Solve the hover pose at that backed-off XY point.
 
-`auto` uses the `95–1060 mm` annulus. It prefers a vertical approach wherever
+`auto` uses the `95–925 mm` annulus. It prefers a vertical approach wherever
 the arm can make one, but falls back to the free wrist near the outer edge.
 
 ---
@@ -230,10 +230,10 @@ That means `L3` and the grip depth point straight down. The rigid tool vector
 is removed from the 3D target, leaving a two-link problem:
 
 ```text
-tool = L3 + l_g = 250 + 124.049 = 374.049 mm
+tool = L3 + l_g = 312.314590 + 88.021436 = 400.336026 mm
 h_eff = z - L0 - tool * sin(-90 deg)
-      = z - 100 + 374.049
-      = z + 274.049
+      = z - 150 + 400.336026
+      = z + 250.336026
 
 d = sqrt(r² + h_eff²)
 ```
@@ -247,31 +247,31 @@ r_max_geometry = sqrt(700² - h_eff²)
 At hover (`z = 190 mm`):
 
 ```text
-h_eff = 190 + 274.049 = 464.049 mm
-r_max_geometry = sqrt(700² - 464.049²) ≈ 524 mm
+h_eff = 190 + 250.336 = 440.336 mm
+r_max_geometry = sqrt(700² - 440.336²) ≈ 544.155 mm
 ```
 
-The tighter limit is `joint3 >= -120 deg`. Solving the down constraint at
-hover gives:
+The tighter limit is `joint3 >= -120 deg`, giving a limit-valid hover radius
+of `534.953 mm`. Solving the down constraint at representative radii gives:
 
 | Radius | `joint1` | `joint2` | `joint3` | Valid |
 |---:|---:|---:|---:|:---|
-| `400 mm` | `73.9 deg` | `-58.5 deg` | `-105.4 deg` | yes |
-| `500 mm` | `54.1 deg` | `-26.2 deg` | `-117.9 deg` | yes |
-| `507.54 mm` | `51.7 deg` | `-21.7 deg` | `-120.0 deg` | exact limit |
-| `520 mm` | `46.4 deg` | `-10.8 deg` | `-125.6 deg` | no |
+| `400 mm` | `74.8 deg` | `-64.3 deg` | `-100.4 deg` | yes |
+| `500 mm` | `56.8 deg` | `-36.1 deg` | `-110.6 deg` | yes |
+| `534.953 mm` | `46.5 deg` | `-16.5 deg` | `-120.0 deg` | exact limit |
+| `540 mm` | — | — | below `-120 deg` | no |
 
 Lower targets have more radial reach because less of the `700 mm` span is
 spent vertically:
 
 | Target height | `h_eff` | Exact max radius | Span at limit | `joint3` |
 |---:|---:|---:|---:|---:|
-| `z = 0 mm` | `274.049 mm` | `644.13 mm` | `700.00 mm` | `-113.05 deg` |
-| `z = 20 mm` | `294.049 mm` | `635.24 mm` | `700.00 mm` | `-114.84 deg` |
-| `z = 40 mm` | `314.049 mm` | `625.60 mm` | `700.00 mm` | `-116.66 deg` |
-| `z = 60 mm` | `334.049 mm` | `615.15 mm` | `700.00 mm` | `-118.17 deg` |
-| `z = 80 mm` | `354.049 mm` | `603.85 mm` | `700.00 mm` | `-119.88 deg` |
-| `z = 190 mm` | `464.049 mm` | `507.54 mm` | `687.71 mm` | `-120.00 deg` |
+| `z = 0 mm` | `250.336 mm` | `653.71 mm` | `700.00 mm` | `-110.95 deg` |
+| `z = 20 mm` | `270.336 mm` | `645.69 mm` | `700.00 mm` | `-112.72 deg` |
+| `z = 40 mm` | `290.336 mm` | `636.95 mm` | `700.00 mm` | `-114.50 deg` |
+| `z = 60 mm` | `310.336 mm` | `627.45 mm` | `700.00 mm` | `-116.32 deg` |
+| `z = 80 mm` | `330.336 mm` | `617.15 mm` | `700.00 mm` | `-118.16 deg` |
+| `z = 190 mm` | `440.336 mm` | `534.95 mm` | `687.71 mm` | `-120.00 deg` |
 
 The shared hover height is still `190 mm`, so a direct hover above a far spawn
 would be impossible. The down-mode **envelope hover** solves this:
@@ -295,8 +295,8 @@ The drop tray is already inside `500 mm`, so the drop side keeps its normal
 direct hover and descent. Therefore:
 
 ```text
-exact grasp limit, largest ball = 625.5983 mm
-safe down-mode map outer radius = 625 mm
+exact grasp limit, largest ball = 636.9498 mm
+safe down-mode map outer radius = 550 mm
 hover backoff radius            = 500 mm
 inner clearance radius          = 95 mm
 ```
@@ -306,17 +306,11 @@ ground-plane radius. At grasp height the down pose uses essentially all of it;
 at hover height part of that span must point upward, so the radial radius is
 smaller.
 
-A full-circle sweep at the new `625 mm` boundary passed for both gripper
-variants: 72 angles (5° steps), a `40 mm` ball (the worst case), and 65
-interpolated frames per sequence:
-
-```text
-3-finger: 42,264 checks, 0 failures, 0 collisions, worst margin 0.0000 mm
-2-finger: 42,264 checks, 0 failures, 0 collisions, worst margin 0.0000 mm
-```
-
-The smaller `20 mm` ball reaches to `635.24 mm`, so it has additional margin.
-Every far pick hovered at `500 mm`, and every grasp stayed at `625 mm`.
+The 550 mm map cap is below the geometric grasp limit to keep open-finger
+diagonal approaches clear of the largest sphere. Both operating caps were
+checked at 15-degree azimuth increments for two- and three-finger grippers,
+20 mm and 40 mm balls, and complete waypoint paths. Far down picks hover at
+`500 mm`; the grasp remains at the clicked position.
 
 ---
 
@@ -457,7 +451,7 @@ The pick-place tests check:
 - exact six-key state writes,
 - shared 60-frame counts (552 fast, 652 mirrored) and wall-clock frame skipping,
 - spawn XY preservation and drop/radius reroll on `Run sequence`,
-- `auto` and `down` annulus sizes and a full-circle 625 mm down sweep,
+- `auto` and `down` annulus sizes and collision-clear down-mode trajectories,
 - inward hover backoff and exact far grasp in down mode,
 - strict `joint1 + joint2 + joint3 = -90 deg` in down mode,
 - 3-finger and 2-finger ball clearance,

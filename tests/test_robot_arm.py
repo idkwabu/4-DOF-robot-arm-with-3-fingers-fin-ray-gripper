@@ -39,9 +39,14 @@ class RobotArmFacadeTests(unittest.TestCase):
         config = ra.DEFAULT_CONFIG
         self.assertEqual(
             (config.l0, config.l1, config.l2, config.l3, config.finger_length),
-            (100.0, 400.0, 300.0, 250.0, 150.0),
+            (150.0, 400.0, 300.0, 312.31459, 91.974866),
         )
-        self.assertAlmostEqual(ra.GRIP_DEPTH, 124.0490014699)
+        self.assertAlmostEqual(ra.GRIP_DEPTH, 88.0214357317)
+        self.assertAlmostEqual(ra.FINGER_BASE_RADIUS, 23.0, places=6)
+        self.assertAlmostEqual(ra.tool_reach(config), 400.3360257317)
+        straight = ra.forward_kinematics(0.0, 0.0, 0.0, 0.0)
+        self.assertAlmostEqual(straight.x, 1100.3360257317)
+        self.assertAlmostEqual(straight.z, 150.0)
         self.assertEqual(
             ra.DEFAULT_CONFIG.joint_limits,
             {
@@ -59,7 +64,7 @@ class RobotArmFacadeTests(unittest.TestCase):
         config = ra.RobotConfig(gripper_fingers=2)
         self.assertEqual(
             (config.l0, config.l1, config.l2, config.l3, config.finger_length),
-            (100.0, 400.0, 300.0, 250.0, 150.0),
+            (150.0, 400.0, 300.0, 312.31459, 91.974866),
         )
         angles = ra.JointAngles(35.0, 60.0, -25.0, -60.0)
         pose = (angles.theta_base, angles.joint1, angles.joint2, angles.joint3)

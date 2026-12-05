@@ -492,8 +492,8 @@ class DumEApp:
                 "point and preview it.\n"
                 "Run sequence keeps the spawn point but rolls a fresh drop "
                 "point and 20-40 mm radius.\n"
-                "J3 mode selects auto (95-1060 mm) or strict down "
-                "(95-625 mm); far down picks hover inward but keep a "
+                "J3 mode selects auto (95-925 mm) or strict down "
+                "(95-550 mm); far down picks hover inward but keep a "
                 "vertical tool. World-fixed wrist roll is animated."
             ),
             justify="left", font=UI_FONT, wraplength=760,

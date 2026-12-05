@@ -9,8 +9,8 @@ two-finger launcher.
 Clicking a point in the blue 2D map places the ball at that exact coordinate
 and previews a pose; it does not start the sequence.  **Run sequence** keeps
 the spawn XY but rolls a fresh drop point and ball radius, then animates the
-ten waypoints.  The **J3 mode** selector switches between `auto` (95–1060 mm)
-and strict `down` (95–625 mm); the map and 3D reach ring follow that choice.
+ten waypoints.  The **J3 mode** selector switches between `auto` (95–925 mm)
+and strict `down` (95–550 mm); the map and 3D reach ring follow that choice.
 Far down-mode picks hover inward at 500 mm and descend with a vertical tool.
 The explicit *Mirror to servo* checkbox is off by default.
 """

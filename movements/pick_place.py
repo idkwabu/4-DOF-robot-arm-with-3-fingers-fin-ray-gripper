@@ -47,9 +47,9 @@ HOME_OPENING = 0.5
 JOINT3_MODE: float | str = "auto"
 VERTICAL_JOINT3_MODE = "down"
 JOINT3_MODES: tuple[str, ...] = ("auto", "down")
-# A straight-down tool can only hover to ~507.54 mm at z=190 before joint3 hits
+# A straight-down tool can only hover to ~534.95 mm at z=190 before joint3 hits
 # -120 deg.  Farther picks hover at this inward radius, then descend diagonally
-# with the tool still vertical.  The grasp itself reaches ~625.6 mm.
+# with the tool still vertical.  A 40 mm ball's grasp limit is ~636.95 mm.
 DOWN_HOVER_RADIUS_MM = 500.0
 WORLD_ROLL_MODE = "world"
 JOINT2_UP = True
@@ -72,7 +72,7 @@ class PickPlane:
     kind: str = "pick"
     surface_z: float = 0.0
     min_radius: float = 25.0
-    max_radius: float = 1060.0
+    max_radius: float = 925.0
 
     def min_radius_for(
         self,
@@ -159,19 +159,15 @@ class Zone:
         )
 
 
-# With joint3="auto" the free wrist reaches the full practical annulus.  1060 mm
-# is a small safety margin inside the ~1066 mm limit-valid circular reach with
-# joint2_up=True; it was checked over a full circle at grasp and hover heights
-# for every ball radius.  Smaller centres are reserved for the base platform.
-PICK_PLANE = PickPlane(max_radius=1060.0)
+# The 925 mm operating cap was checked at 15-degree azimuth increments for
+# both grippers and the supported ball-radius endpoints, including full paths.
+# It leaves room below theoretical reach for safe open-finger approach paths.
+PICK_PLANE = PickPlane(max_radius=925.0)
 
-# Forcing joint3="down" is tighter than the free-wrist annulus but still reaches
-# almost the full L1+L2 span at grasp height.  The grasp limit for a 40 mm ball
-# is 625.60 mm; 625 mm is the largest round boundary that passes a full-circle
-# sweep for both grippers.  The shared-height hover is more restrictive
-# (507.54 mm), so far picks use DOWN_HOVER_RADIUS_MM and approach diagonally
-# with the tool still vertical.
-PICK_PLANE_DOWN = PickPlane(max_radius=625.0)
+# The strict down-mode annulus is capped at 550 mm so sampled diagonal approach
+# paths remain clear of the largest ball; farther picks hover at
+# DOWN_HOVER_RADIUS_MM and approach diagonally.
+PICK_PLANE_DOWN = PickPlane(max_radius=550.0)
 
 
 def pick_plane_for(joint3: float | str) -> PickPlane:
@@ -273,7 +269,7 @@ def _down_hover_xy(
     """Move a far vertical-tool hover inward along the same azimuth.
 
     At the shared hover height a straight-down wrist stops being limit-valid
-    beyond about 507.54 mm.  The grasp is still solved at the exact target, so
+    beyond about 534.95 mm.  The grasp is still solved at the exact target, so
     the eased joint interpolation travels diagonally inward-to-outward while
     ``joint1 + joint2 + joint3`` stays at -90 degrees.
     """

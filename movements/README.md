@@ -2,8 +2,8 @@
 
 A single-file mathematics + visualization layer for a 5-DOF robot arm
 (`Base → fixed L0 → joint1/L1 → joint2/L2 → joint3/wrist mount → L3 →
-gripper mount → Fingers`). The model is a fixed vertical `L0 = 100 mm` base
-link, a `400 mm` L1 upper link, a `300 mm` L2 forearm, and a `250 mm` L3 wrist
+gripper mount → Fingers`). The model is a fixed vertical `L0 = 150 mm` base
+link, a `400 mm` L1 upper link, a `300 mm` L2 forearm, and a `312.315 mm` L3 wrist
 stem. **The four arm joints are `theta_base`, `joint1`, `joint2` and `joint3`** — `joint3`
 is the wrist and is a real, commandable joint (`±120°`, default `-60°`), *not* a
 fixed kink. The `WRIST_STEM_ANGLE = -60°` config field is a legacy value used by
@@ -11,7 +11,7 @@ fixed kink. The `WRIST_STEM_ANGLE = -60°` config field is a legacy value used b
 tilt; the base rotates about world `+Z`; joint1 and joint2 control radial-Z tilt
 and have no independent spin. At the gripper mount sits a simulated **3-finger
 gripper** (`GRIPPER_FINGERS = 3`): three rigid **curled talons** — each a
-`FINGER_LENGTH`/`Lf` (150 mm) circular arc of fixed curvature — spaced 120° around the
+`FINGER_LENGTH`/`Lf` (91.975 mm) circular arc of fixed curvature — spaced 120° around the
 tool axis, whose on-axis **grip point** (where a gripped object sits) is the
 end-effector that FK/IK/reachability use. The closure (`GRIPPER_OPENING`, 0 =
 fully open, 1 = closed with the tips meeting on the axis) only **swings** each
@@ -32,8 +32,8 @@ in `Dum-E-2finger.py`).
 > **not** depend on the gripper closure — the grasp depth is constant, so there is
 > one envelope per `joint3`. Reachable radial-Z distances are measured from the
 > joint1 pivot at `(0, 0, L0)`, not from the world origin. With the default
-> `joint3 = -60°` the range is `184.92 … 984.92 mm`; the **maximum** over all
-> `joint3` is `274.05 … 1074.05 mm` at `joint3 = 0°`. See
+> `joint3 = -60°` the range is `208.58 … 1008.58 mm`; the **maximum** over all
+> `joint3` is `300.34 … 1100.34 mm` at `joint3 = 0°`. See
 > [§8](#8-workspace-and-joint-limits--two-separate-ideas) for the full table.
 
 **Stage scope:** forward kinematics, inverse kinematics, workspace validation,
@@ -105,8 +105,8 @@ Pick & place mode uses the same two-finger closure and roll geometry.
 standalone launcher in `../pick_place_demo/`. Both pass the active `RobotConfig` into
 sequence building, hover backoff and grasp closure; there is no separate two-finger
 pick-place implementation. The shared GUI exposes an `auto`/`down` **J3 mode**
-selector: `auto` uses the 95–1060 mm annulus and prefers a vertical approach with a
-free-wrist fallback, while `down` uses the safe 95–625 mm annulus and requires
+selector: `auto` uses the 95–925 mm annulus and prefers a vertical approach with a
+free-wrist fallback, while `down` uses the safe 95–550 mm annulus and requires
 `joint1 + joint2 + joint3 == -90°` on every non-Home waypoint. Far down-mode
 picks hover inward at 500 mm and descend diagonally with a vertical tool.
 Derivations are in
@@ -166,24 +166,24 @@ tips = ra.finger_tips(30.0, 45.0, -40.0, -60.0)          # tuple of 3 CartesianP
 
 # IK: millimetres in, degrees out; the target is a world-frame grip point.
 # Pass joint3="auto" to let the solver pick it, or "down" to pin the stem vertical.
-angles = ra.inverse_kinematics(686.138, 686.138, 112.975, joint2_up=True, joint3=-30.0)  # JointAngles
-down = ra.inverse_kinematics(686.138, 686.138, 112.975, joint2_up=False, joint3=-30.0)  # JointAngles
+angles = ra.inverse_kinematics(702.236, 702.236, 149.832, joint2_up=True, joint3=-30.0)  # JointAngles
+down = ra.inverse_kinematics(702.236, 702.236, 149.832, joint2_up=False, joint3=-30.0)  # JointAngles
 down.joint1 + down.joint2 + down.joint3                            # -> -9.0
 
 # Workspace + limits (is_reachable also takes joint3, default -60 deg)
-ra.is_reachable(686.138, 686.138, 112.975)  # bool
+ra.is_reachable(702.236, 702.236, 149.832)  # bool
 ra.check_joint_limits(30.0, 45.0, -40.0, -60.0)   # bool
 
 # Interactive 3D visualization (four arm joints plus gripper roll)
 ra.plot_robot(ra.JointAngles(30.0, 45.0, -40.0, -60.0, 30.0),
-              target=ra.CartesianPoint(686.138, 686.138, 112.975))
+              target=ra.CartesianPoint(702.236, 702.236, 149.832))
 
 # Smooth joint-space transition between two poses
 ra.interpolate_joints(ra.JointAngles(30.0, 45.0, -40.0, -60.0),
                       ra.JointAngles(45.0, 30.0, -20.0, -60.0), frames=60)
 ra.plot_animation(ra.JointAngles(30.0, 45.0, -40.0, -60.0),
                   ra.JointAngles(45.0, 30.0, -20.0, -60.0),
-                  target=ra.CartesianPoint(686.138, 686.138, 112.975), frames=60)
+                  target=ra.CartesianPoint(702.236, 702.236, 149.832), frames=60)
 
 # Verification (optional opening argument)
 ra.verify_fk_ik(n_samples=50)
@@ -257,38 +257,38 @@ centre the fingers enclose:
 
 ```
 Select option: 2
-  x (mm): 686.138
-  y (mm): 686.138
-  z (mm): 112.975
+  x (mm): 702.236
+  y (mm): 702.236
+  z (mm): 149.832
   joint2 pose [up/down] (up): up
   joint3 (deg, 'auto', or 'down') (-60): -30
   gripper closure 0..1 (0 open, 1 closed; default 0, Enter = default):
 
   theta_base=  45.000 deg
-  joint1=   8.032 deg
-  joint2=   1.221 deg
+  joint1=  30.000 deg
+  joint2= -30.000 deg
   joint3= -30.000 deg
   within joint limits: yes
 ```
 
 Try the *down* configuration for the same target — you get a different pose
-(`joint1= -11.152 deg, joint2= 32.151 deg, joint3= -30.000 deg`) whose grip point is
-still exactly `(686.138, 686.138, 112.975)`. Try option `3` with `(1200, 0, 0)`: it is
-**UNREACHABLE** at the default `joint3 = -60°`, because its 1204.159 mm distance from
-the joint1 pivot exceeds `L1 + m = 984.92 mm`. It is unreachable at every `joint3`:
-the largest outer bound is `1074.05 mm`, at `joint3 = 0°`. The inner bound at the
-default `joint3` is 184.92 mm, so `(300, 0, 100)` is reachable geometrically from the
-`z = L0` pivot; check the joint limits before relying on it.
+(`joint1= -30.019 deg, joint2= 64.397 deg, joint3= -30.000 deg`) whose grip point is
+still exactly `(702.236, 702.236, 149.832)`. Try option `3` with `(1200, 0, 0)`: it is
+**UNREACHABLE** at the default `joint3 = -60°`, because its 1209.339 mm distance from
+the joint1 pivot exceeds `L1 + m = 1008.58 mm`. It is unreachable at every `joint3`:
+the largest outer bound is `1100.34 mm`, at `joint3 = 0°`. The inner bound at the
+default `joint3` is 208.58 mm, so `(300, 0, 100)` is reachable geometrically from the
+joint1 pivot `(0, 0, 150)`; check the joint limits before relying on it.
 
 
 **Option `5` — Visualize From XYZ Target** opens a matplotlib window
 (3 fingers drawn in cyan, plus a thin dotted red connector from the wrist to
 the target). Confirm the drawn pose reaches the target you asked for: run
-option `5` with the same `(686.138, 686.138, 112.975)` and check the recon-FK line:
+option `5` with the same `(702.236, 702.236, 149.832)` and check the recon-FK line:
 
 ```
-  IK result: base=45.000, joint1=8.032, joint2=1.221 (deg)
-  FK(recomputed): x=686.138, y=686.138, z=112.975 mm
+  IK result: base=45.000, joint1=30.000, joint2=-30.000 (deg)
+  FK(recomputed): x=702.236, y=702.236, z=149.832 mm
 ```
 
 **Option `6` — FK → IK verification** runs the automated suite and prints a
@@ -331,7 +331,7 @@ def main() -> None:
     print(f"   wrist = ({gp.joint3.x:.3f}, {gp.joint3.y:.3f}, {gp.joint3.z:.3f}) mm")
 
     # 2) Inverse kinematics: grip point (mm) -> angles (deg), joint2 pose up/down
-    target = ra.CartesianPoint(686.1383067, 686.1383067, 112.9754993)
+    target = ra.CartesianPoint(702.2357558, 702.2357558, 149.8319871)
     up = ra.inverse_kinematics(target.x, target.y, target.z, joint2_up=True, joint3=-30.0)
     down = ra.inverse_kinematics(target.x, target.y, target.z, joint2_up=False, joint3=-30.0)
     print(f"IK up   -> base={up.theta_base:7.3f}  joint1={up.joint1:7.3f}  joint2={up.joint2:7.3f}")
@@ -366,14 +366,14 @@ python demo.py
 Expected console output (a matplotlib window then opens):
 
 ```
-FK(45, 30, -30, -30) -> x=686.138 y=686.138 z=112.975
+FK(45, 30, -30, -30) -> x=702.236 y=702.236 z=149.832
    spread=30.0 deg, 3 fingertips
-   wrist = (610.174, 610.174, 175.000) mm
-IK up   -> base= 45.000  joint1=  8.032  joint2=  1.221
-IK down -> base= 45.000  joint1= -11.152  joint2= 32.151
+   wrist = (457.081, 457.081, 350.000) mm
+IK up   -> base= 45.000  joint1= 30.000  joint2= -30.000
+IK down -> base= 45.000  joint1= -30.019  joint2= 64.397
    round-trip error: 0.00e+00 mm
    round-trip error: 1.14e-13 mm
-reachable(686.138,686.138,112.975): True
+reachable(702.236,702.236,149.832): True
 reachable(700,0,0):     True
 within limits (up):     True
 ```
@@ -430,9 +430,9 @@ around the tool axis without changing the grip-point position.
 
 ```
 Select option: 7
-  x (mm): 686.138
-  y (mm): 686.138
-  z (mm): 112.975
+  x (mm): 702.236
+  y (mm): 702.236
+  z (mm): 149.832
   joint2 pose [up/down] (up): up
   joint3 (deg, 'auto', or 'down') (-60): -30
   gripper closure 0..1 (0 open, 1 closed; default 0, Enter = default): 0
@@ -440,7 +440,7 @@ Select option: 7
 
   Animating transition:
     start  base=  45.000  joint1=  30.000  joint2= -20.000  joint3= -60.000 deg  opening=0.000
-    target base=  45.000  joint1=   8.032  joint2=   1.221  joint3= -30.000 deg  opening=0.000
+    target base=  45.000  joint1=  30.000  joint2= -30.000  joint3= -30.000 deg  opening=0.000
 ```
 
 A matplotlib window opens and the arm eases from the start pose to the
@@ -505,22 +505,22 @@ Mathematically the tip behaves like a plain 2-link arm whose forearm has magnitu
 and phase:
 
 ```
-m     = |L2 + L3·e^(i·joint3)|        (≈ 476.97 mm at joint3 −60°)
-delta = arg(L2 + L3·e^(i·joint3))     (≈ −27.00° at joint3 −60°)
+m     = |L2 + L3·e^(i·joint3)|        (≈ 530.32 mm at joint3 −60°)
+delta = arg(L2 + L3·e^(i·joint3))     (≈ −30.67° at joint3 −60°)
 ```
 
 **Gripper fingers & grip point:** `GRIPPER_FINGERS = 3` rigid **curled talons**
 sit on the **gripper mount**, azimuthally spaced 120° around the tool axis. Each
-is one solid piece — a circular arc of fixed curvature, `FINGER_LENGTH`/`Lf` (150 mm)
-of arc length, curling inward by `FINGER_CURL_DEG` (60°). Normalized `closure`
+is one solid piece — a circular arc of fixed curvature, `FINGER_LENGTH`/`Lf` (91.975 mm)
+of arc length, curling inward by `FINGER_CURL_DEG` (29.288°). Normalized `closure`
 (0 = open, 1 = closed) only **swings** the whole rigid finger about its base; it
 never bends it:
 
 ```
 spread   = FINGER_OPENING_DEG · (1 − closure)         (default 0 → 30° swing)
-R_arc    = FINGER_LENGTH / radians(FINGER_CURL_DEG)   = 143.24 mm
-R_base   = R_arc · (1 − cos(FINGER_CURL_DEG))         = 71.62 mm  (base ring)
-l_g      = R_arc · sin(FINGER_CURL_DEG)    # grip depth  = 124.05 mm  (constant)
+R_arc    = FINGER_LENGTH / radians(FINGER_CURL_DEG)   = 179.93 mm
+R_base   = R_arc · (1 − cos(FINGER_CURL_DEG))         = 23.00 mm  (base ring)
+l_g      = R_arc · sin(FINGER_CURL_DEG)    # grip depth  = 88.02 mm  (constant)
 ```
 
 The three bases sit on a ring of radius `R_base` rather than one point, so at
@@ -535,8 +535,8 @@ extension `(L3 + l_g)` replaces `L3` above, giving the effective forearm
 
 ```
 a_g     = L3 + l_g                       # stem plus grip depth, rigid together
-m_g     = |L2 + a_g·e^(i·phi)|            (≈ 584.92 mm @ joint3 −60°)
-delta_g = arg(L2 + a_g·e^(i·phi))         (≈ −33.63° @ joint3 −60°)
+m_g     = |L2 + a_g·e^(i·phi)|            (≈ 608.58 mm @ joint3 −60°)
+delta_g = arg(L2 + a_g·e^(i·phi))         (≈ −34.73° @ joint3 −60°)
 ```
 
 Two things follow, and both matter:
@@ -548,7 +548,7 @@ depth rotate together with the wrist, so `m_g` and `delta_g` are functions of th
 below is evaluated at the default `joint3 = −60°`; every `m_g` figure elsewhere in
 this document assumes the same.
 
-**The opening does not enter here.** `l_g` is the constant `GRIP_DEPTH = 124.05 mm`,
+**The opening does not enter here.** `l_g` is the constant `GRIP_DEPTH = 88.02 mm`,
 so `m_g` and `delta_g` do *not* depend on the opening. Earlier revisions derived
 `l_g` from the spread (`l_g = FINGER_LENGTH·cos(spread)`), which made the grip
 depth — and therefore the reach and the solved joints — change as the gripper
@@ -663,12 +663,11 @@ The target `(x, y, z)` is the **grip point** (object centre).
 > `delta_g`); the direction is handled by `theta_base` + `joint1`. So two
 > targets at the same distance (e.g. `(400, 0, 100)` and `(0, 400, 100)`, both
 > `d = 400` from the joint1 pivot) return the **same** `joint1`/`joint2`
-> (`joint1 ≈ 93.965°`, `joint2 ≈ −103.353°` at the default wrist) and differ only in `theta_base`
-> (`0°` vs `90°`). To see
-> `joint2` change, change the distance: `(300, 0, 100)`, `(400, 0, 100)`,
-> `(500, 0, 100)`, `(700, 0, 100)` give `≈ −118.103°`, `≈ −103.353°`,
-> `≈ −88.974°`, `≈ −57.856°` respectively. Distances beyond the 984.92 mm
-> outer bound at the default wrist, such as `(1100, 0, 100)`, are unreachable.
+> (`joint1 ≈ 91.411°`, `joint2 ≈ −104.348°` at the default wrist) and differ only in `theta_base`
+> (`0°` vs `90°`). For example, `(300, 0, 100)`, `(400, 0, 100)`,
+> `(500, 0, 100)`, `(700, 0, 100)` give up-branch `joint2` values of approximately
+> `−119.347°`, `−104.348°`, `−90.073°`, and `−59.733°`. Distances beyond the
+> 1008.58 mm outer bound at the default wrist, such as `(1100, 0, 100)`, are unreachable.
 
 ### The `"down"` mode
 
@@ -709,11 +708,11 @@ half of the targets reachable with a free wrist have no straight-down solution, 
 
 ```python
 try:
-    ra.inverse_kinematics(0, 0, -40, joint3="down")
+    ra.inverse_kinematics(0, 0, -300, joint3="down")
 except ValueError as exc:
     print(exc)
 # Target is unreachable with a straight-down wrist: after removing the stem offset the
-# links must span 64.049 mm, outside [100.000, 700.000] mm.
+# links must span 49.664 mm, outside [100.000, 700.000] mm.
 # Use another joint3 value (or "auto") for this target.
 ```
 
@@ -757,14 +756,14 @@ Measured from the joint1 pivot, in mm:
 
 | `joint3` | reach shell |
 |---|---|
-| ±120° | 56.93 … 743.07 |
-| ±90° | 79.49 … 879.49 |
-| ±60° | 184.92 … 984.92 |
-| ±30° | 251.36 … 1051.36 |
-| **0°** | **274.05 … 1074.05** |
+| ±120° | 39.21 … 760.79 |
+| ±90° | 100.27 … 900.27 |
+| ±60° | 208.58 … 1008.58 |
+| ±30° | 276.97 … 1076.97 |
+| **0°** | **300.34 … 1100.34** |
 
 The envelope is symmetric in the sign of `joint3` because `m_g` depends on
-`cos(joint3)`. **Maximum reach is 1074.05 mm, at `joint3 = 0°`** —
+`cos(joint3)`. **Maximum reach is 1100.34 mm, at `joint3 = 0°`** —
 *not* at the `-60°` default, and *not* the `~606 mm` figure older revisions of this
 document quote. That older number came from a half-length gripper model
 (`l_g = FINGER_LENGTH/2 · cos(spread)`), which the code does not use; see
@@ -776,9 +775,9 @@ construction. Its `opening` argument is kept for API stability but no longer cha
 the bounds. An obsolete helper that pinned the wrist to `WRIST_STEM_ANGLE` was removed;
 the reach calculation now has one live, `joint3`-aware path.
 
-> At `joint3 ≈ ±111.02°`, the effective forearm equals `L1 = 400 mm`, so the
+> At `joint3 ≈ ±112.07°`, the effective forearm equals `L1 = 400 mm`, so the
 > inner bound reaches zero within the allowed wrist range. At either ±120° limit it is
-> **56.93 mm**. (Because `l_g` is constant, this no longer shifts
+> **39.21 mm**. (Because `l_g` is constant, this no longer shifts
 > when the gripper opens.)
 
 **Joint-limit reachability** (`check_joint_limits`): whether the *physical*
@@ -787,16 +786,16 @@ kept separate from the IK math so they can be tuned when the real arm is
 built:
 
 ```text
-L0 = 100.0                # mm  fixed vertical base link (base -> joint1)
+L0 = 150.0                # mm  fixed vertical base link (base -> joint1)
 L1 = 400.0                # mm  link 1 (joint1 -> joint2), upper arm
 L2 = 300.0                # mm  link 2 (joint2 -> wrist mount), forearm
-L3 = 250.0                # mm  wrist stem (wrist mount -> gripper mount)
+L3 = 312.31459            # mm  wrist stem (wrist mount -> gripper mount)
 WRIST_STEM_ANGLE = -60.0  # deg  legacy reporting value; live FK/IK use joint3
 GRIPPER_FINGERS = 3       # number of gripper fingers (tripod)
-FINGER_LENGTH = 150.0     # mm  finger ARC length (Lf, one rigid curled bar)
+FINGER_LENGTH = 91.974866 # mm  finger ARC length (Lf, one rigid curled bar)
 FINGER_OPENING_DEG = 30.0 # deg  max swing of a finger off the tool axis
-FINGER_CURL_DEG = 60.0    # deg  fixed inward curl of the rigid finger
-GRIP_DEPTH = 124.05       # mm  constant on-axis grasp depth (= R_arc·sin(curl))
+FINGER_CURL_DEG = 29.287923 # deg fixed inward curl of the rigid finger
+GRIP_DEPTH = 88.021436     # mm  constant on-axis grasp depth (= R_arc·sin(curl))
 GRIPPER_OPENING = 0.0     # normalized closure: 0 = open, 1 = closed (tips meet on axis)
 JOINT_LIMITS = {
     "base":     (-180.0, 180.0),   # full signed yaw range
@@ -919,7 +918,7 @@ zoomed box; the base platform and L0 column stay fixed.
   not affect the kinematics. Treating the stem + grip depth `(L3 + l_g)` as a
   fixed-angle on-axis extension keeps the
   planar solver closed-form: `L2 + (L3 + l_g)·e^(i·joint3) = m_g·e^(i·delta_g)`
-  (`m_g ≈ 584.92 mm`, `delta_g ≈ −33.63°`, at `joint3 = −60°`). The physical elbow
+  (`m_g ≈ 608.58 mm`, `delta_g ≈ −34.73°`, at `joint3 = −60°`). The physical elbow
   angle is recovered as `joint2 = te − delta_g`.
 - Internal structure of the file (in order): imports → configuration →
   data structures (incl. `FingerGripper`) → math utilities → FK (+
@@ -954,26 +953,26 @@ the *brain* that a future controller would call. Everything lives in
 ### 12.2 The physical model — four arm joints, gripper roll, three links, one stem, three fingers
 
 ```
-Base ──(L0=100 mm fixed)── joint1 ──(L1=400 mm)── joint2 ──(L2=300 mm)── wrist mount
-                                                                       │  L3 (250 mm), joint3 default −60° relative to L2
+Base ──(L0=150 mm fixed)── joint1 ──(L1=400 mm)── joint2 ──(L2=300 mm)── wrist mount
+                                                                       │  L3 (312.315 mm), joint3 default −60° relative to L2
                                                                       ▼
-                                                                  gripper mount ── 3 fingers × 150 mm, 120° apart
+                                                                  gripper mount ── 3 fingers × 91.975 mm, 120° apart
 ```
 
 - **Base**: the only joint attached to the world. Rotates the whole arm
-  around vertical **+Z**. Range −180°..180°. The fixed vertical link `L0 = 100 mm`
+  around vertical **+Z**. Range −180°..180°. The fixed vertical link `L0 = 150 mm`
   connects the base to `joint1` and cannot tilt.
 - **`joint1`** (shoulder / L1 tilt): lifts/lowers link 1 in a vertical plane.
   Measured from horizontal outward; `joint1 = 0` → arm horizontal, positive rises,
   negative falls. Range −90°..90°, shared with the command brain via `core/robot_contract.py`.
 - **`joint2`** (elbow / L2 tilt): bends link 2 *relative to* link 1. `0` → arm straight.
   Range ±150°.
-- **Stem `L3`**: a rigid 250 mm segment connected by the commandable `joint3`
+- **Stem `L3`**: a rigid 312.315 mm segment connected by the commandable `joint3`
   (range ±120°), whose default/home angle is `-60°` relative to link 2. The stem runs from the
   **wrist mount** (end of L2) to the **gripper mount** (end of L3).
-- **Fingers**: `GRIPPER_FINGERS = 3` rigid **curled talons**, each `FINGER_LENGTH = 150 mm`
-  of arc length curling inward by `FINGER_CURL_DEG = 60°`, mounted on a ring of radius
-  `R_base = 71.62 mm` around the tool axis and spaced 120° apart. The normalized
+- **Fingers**: `GRIPPER_FINGERS = 3` rigid **curled talons**, each `FINGER_LENGTH = 91.975 mm`
+  of arc length curling inward by `FINGER_CURL_DEG = 29.288°`, mounted on a ring of radius
+  `R_base = 23.00 mm` around the tool axis and spaced 120° apart. The normalized
   closure only **swings** the whole rigid finger about its base:
   `spread = 30° × (1 − closure)`, so `0` (open) → tips fan out to 30° and `1`
   (closed) → tips meet ON the axis. There is no joint along a finger and the
@@ -1033,15 +1032,15 @@ and link 2 = the effective forearm `m_g` (stem offset by `delta_g`). This is
 **why the IK never needs to iterate** — it is closed-form trigonometry
 (`atan2`, `acos`) on that 2-link arm. Constants:
 
-- Stem only (`l_g = 0`): `m ≈ 476.97 mm`, `delta ≈ −27.00°`.
-- Grip point (`l_g = 124.05 mm`): `m_g ≈ 584.92 mm`, `delta_g ≈ −33.63°`.
+- Stem only (`l_g = 0`): `m ≈ 530.32 mm`, `delta ≈ −30.67°`.
+- Grip point (`l_g = 88.02 mm`): `m_g ≈ 608.58 mm`, `delta_g ≈ −34.73°`.
 
 Both are evaluated at `joint3 = −60°`. The stem-only figures are independent of the
 gripper; the grip-point figures vary with `joint3` but **not** with the opening, because
 `l_g` is constant.
 
 The grip point `G = gripper_mount + l_g·axis` lies ON the tool axis at the
-**constant** depth `l_g = GRIP_DEPTH = 124.05 mm`; on-axis points fold into the same
+**constant** depth `l_g = GRIP_DEPTH = 88.02 mm`; on-axis points fold into the same
 planar model — which is exactly why a **3-finger gripper adds zero mathematical
 complexity**. Swinging the fingers does not move `G` at all, so the opening never
 changes the reach.
@@ -1176,9 +1175,9 @@ on X, Y and Z in every GUI, even when a fixed view uses different ranges.
 methods expose the same joint3 and roll parameters as the module-level functions:
 
 ```text
-arm = ra.RobotArm()                      # default 400/300/250 arm
+arm = ra.RobotArm()                      # default 400/300/312.315 arm
 arm.l1, arm.l2, arm.l3, arm.stem_angle   # read-only geometry
-arm.inverse_kinematics(686.138, 686.138, 112.975, joint2_up=True, joint3=-30.0)   # works
+arm.inverse_kinematics(702.236, 702.236, 149.832, joint2_up=True, joint3=-30.0)   # works
 arm.forward_kinematics(45.0, 30.0, -30.0, -30.0, gripper_roll=90.0)
 arm.plot(angles, target=p)               # works
 arm.verify(n_samples=50)                 # works
@@ -1190,15 +1189,15 @@ Configurable (one block at the top of `robot_arm.py`):
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `L0` | 100 mm | fixed base column |
+| `L0` | 150 mm | fixed base column |
 | `L1` | 400 mm | upper arm |
 | `L2` | 300 mm | forearm |
-| `L3` | 250 mm | wrist stem |
+| `L3` | 312.315 mm | wrist stem |
 | `WRIST_STEM_ANGLE` | −60° | legacy value used by `_grip_parameters` for reporting; use the `joint3` argument for live FK/IK |
 | `GRIPPER_FINGERS` | 3 | finger count (tripod) |
-| `FINGER_LENGTH` (`Lf`) | 150 mm | finger ARC length (one rigid curled bar) |
+| `FINGER_LENGTH` (`Lf`) | 91.975 mm | finger ARC length (one rigid curled bar) |
 | `FINGER_OPENING_DEG` | 30° | max swing of a finger off the tool axis |
-| `FINGER_CURL_DEG` | 60° | fixed inward curl of the rigid finger |
+| `FINGER_CURL_DEG` | 29.288° | fixed inward curl of the rigid finger |
 | `GRIPPER_OPENING` | 0.0 | default closure (0 open .. 1 closed) |
 | `JOINT_LIMITS` | base ±180°, j1 0..180°, j2 ±150°, j3 ±120°, roll ±180°, gripper 0..1 | shared ranges from `robot_contract.py` |
 | `POSITION_TOLERANCE_MM` | 0.1 | verification position bar |
@@ -1209,11 +1208,11 @@ now depends on the opening):
 
 | Quantity | Value |
 | --- | --- |
-| grip depth `l_g` | 124.05 mm (constant) |
-| effective forearm `m_g` | 584.92 mm |
-| forearm offset `delta_g` | −33.63° |
-| reach `[min, max]` at joint3 −60° | [184.92, 984.92] mm |
-| reach `[min, max]` at joint3 0° (max) | [274.05, 1074.05] mm |
+| grip depth `l_g` | 88.02 mm (constant) |
+| effective forearm `m_g` | 608.58 mm |
+| forearm offset `delta_g` | −34.73° |
+| reach `[min, max]` at joint3 −60° | [208.58, 1008.58] mm |
+| reach `[min, max]` at joint3 0° (max) | [300.34, 1100.34] mm |
 
 Earlier revisions of this table had **two** columns, one per opening, because
 `l_g = FINGER_LENGTH·cos(spread)` made the grip depth — and therefore the reach — depend
@@ -1222,9 +1221,9 @@ on the gripper closure. The fingers are now rigid curled talons with the constan
 depends on `joint3`, so it is not one pair of numbers at all — see
 [§8](#8-workspace-and-joint-limits--two-separate-ideas).
 
-At the default `joint3`, `L1` (400 mm) and the effective forearm `m_g` (≈ 584.9 mm)
-differ, giving a 184.92 mm inner bound. The forearm remains longer than `L1` at either
-wrist limit, leaving a 56.93 mm inner bound there.
+At the default `joint3`, `L1` (400 mm) and the effective forearm `m_g` (≈ 608.6 mm)
+differ, giving a 208.58 mm inner bound. The forearm remains longer than `L1` at either
+wrist limit, leaving a 39.21 mm inner bound there.
 
 ### 12.14 Common questions
 
@@ -1233,7 +1232,7 @@ wrist limit, leaving a 56.93 mm inner bound there.
 - **Which elbow should I pick, up or down?** Whichever stays inside the joint
   limits and avoids obstacles; they both reach the same point.
 - **Does opening the gripper change the reach?** No. The grasp point is a
-  constant on-axis depth (`l_g = GRIP_DEPTH = 124.05 mm`), so swinging the fingers
+  constant on-axis depth (`l_g = GRIP_DEPTH = 88.02 mm`), so swinging the fingers
   never moves `G` or the effective forearm `m_g`. (Earlier revisions had `l_g`
   fall as the fingers opened, so closing the gripper used to lengthen the reach.)
 - **Why do the demo numbers look "too perfect" (1e-14 errors)?** The FK and IK

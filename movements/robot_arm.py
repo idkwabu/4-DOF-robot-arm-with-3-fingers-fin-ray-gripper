@@ -13,7 +13,7 @@ The physical chain is::
     base -> fixed vertical L0 -> joint1 -> L1 -> joint2 -> L2 -> joint3
          -> L3 -> gripper_mount -> fingers
 
-L0 is a fixed 100 mm vertical link. The base yaw rotates the radial-Z arm
+L0 is a fixed 150 mm vertical link. The base yaw rotates the radial-Z arm
 around +Z but cannot tilt L0. joint1 tilts L1, joint2 tilts L2 relative
 to L1, and joint3 tilts L3 relative to L2.
 The grip point is the on-axis centroid of the three fingertips, so forward
@@ -56,10 +56,10 @@ from gui.view_limits import (
 # =====================================================================
 
 # Link lengths in millimetres.
-L0: float = 100.0
+L0: float = 150.0
 L1: float = 400.0
 L2: float = 300.0
-L3: float = 250.0
+L3: float = 312.31459
 
 # Legacy/home wrist value; live FK/IK use the commandable joint3 angle.
 WRIST_STEM_ANGLE: float = -60.0
@@ -73,12 +73,12 @@ STEM_DOWN_ANGLE_DEG: float = -90.0
 
 # Simulated 3-finger gripper (kinematic end-effector, visual + reachable).
 GRIPPER_FINGERS: int = 3        # number of fingers (3 = tripod, 120 deg apart)
-FINGER_LENGTH: float = 150.0    # Lf: arc length of one rigid finger [mm]
+FINGER_LENGTH: float = 91.974866  # Lf: arc length of one rigid finger [mm]
 FINGER_OPENING_DEG: float = 30.0  # how far the whole finger swings off the tool axis [deg]
 # A finger is one RIGID curved bar (a talon), not a straight segment and not a
 # hinged chain: its curvature never changes, and the gripper value only swings
 # the whole piece about its base.  FINGER_CURL_DEG is how far it curls inward.
-FINGER_CURL_DEG: float = 60.0
+FINGER_CURL_DEG: float = 29.287923
 # Normalized closure: 0 = fully open, 1 = closed (tips meet on the tool axis).
 GRIPPER_OPENING: float = 0.0
 

@@ -46,6 +46,11 @@ lose closure under gravity; the clean source remains Y-up, while the live
 follower rotates the CAD root into a Z-up world frame. Inertias are preliminary
 estimates, and this simulation does not send commands to hardware.
 
+The base link's visual and collision mesh origins are offset by `+0.05 m` on
+CAD Y so the mesh bottom aligns with the ground after the live Y-up to Z-up
+rotation. The base-yaw and shoulder joint origins are unchanged; this corrects
+only the base mesh placement, not the kinematic frames.
+
 ---
 
 ## How the Python pose reaches a Simulink joint

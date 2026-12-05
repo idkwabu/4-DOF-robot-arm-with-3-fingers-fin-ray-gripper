@@ -203,7 +203,7 @@ waypoint names, and real/fake IK-FK adapters so the test files stay focused.
 - A waypoint pose has exactly these six keys: `base`, `joint1`, `joint2`,
   `joint3`, `gripper_roll`, `gripper`.
 - Hover height is `max(z_pick, z_drop) + 150 mm`.
-- `auto` uses the `95–1060 mm` annulus; strict `down` uses `95–625 mm`.
+- `auto` uses the `95–925 mm` collision-tested annulus; strict `down` uses `95–550 mm`.
 - Far `down` picks hover inward at `500 mm` and descend with a vertical tool;
   the grasp still targets the exact ball centre.
 - Clicking the map never starts a run; **Run sequence** always rerolls.

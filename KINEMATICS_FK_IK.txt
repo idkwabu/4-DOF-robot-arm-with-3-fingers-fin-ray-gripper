@@ -12,11 +12,11 @@ below use radians for trigonometric functions.
 The arm has a fixed vertical base column, four arm-joint angles, and one
 gripper-roll angle:
 
-  L0 = 100 mm     fixed height from world origin to the shoulder pivot
+  L0 = 150 mm     fixed height from world origin to the shoulder pivot
   L1 = 400 mm     upper arm
   L2 = 300 mm     forearm
-  L3 = 250 mm     wrist stem
-  Lf = 150 mm     length of each curved gripper finger
+  L3 = 312.314590 mm  wrist stem
+  Lf = 91.974866 mm   length of each curved gripper finger
 
   theta_base      rotation about world +Z
   joint1          shoulder angle from horizontal in the arm's vertical plane
@@ -28,13 +28,13 @@ Positive joint1 raises the arm. With all relative angles added, the direction
 of the wrist stem is joint1 + joint2 + joint3. The base angle rotates the
 resulting radial position around the vertical axis.
 
-The three fingers are modelled as rigid arcs curled by 60 degrees. Their
+The three fingers are modelled as rigid arcs curled by 29.287923 degrees. Their
 centerline arc radius, base-ring radius, and closed grip depth are:
 
-  curl      = 60 degrees = pi/3 radians
-  R_arc     = Lf / curl = 143.239 mm
-  R_base    = R_arc * (1 - cos(curl)) = 71.620 mm
-  l_g       = R_arc * sin(curl) = 124.049 mm
+  curl      = 29.287923 degrees
+  R_arc     = Lf / curl = 179.930 mm
+  R_base    = R_arc * (1 - cos(curl)) = 23.000 mm
+  l_g       = R_arc * sin(curl) = 88.021 mm
 
 The FK/IK target is the grasp centre on the tool axis, not the wrist or the
 gripper mount. The opening swings the rigid fingers but does not change l_g,
@@ -42,7 +42,7 @@ so changing the opening does not move the grasp centre or alter reachability.
 
 The stem and the grasp-depth extension combine into one tool-axis length:
 
-  A = L3 + l_g = 374.049 mm
+  A = L3 + l_g = 400.336026 mm
 
 The fifth joint, gripper_roll, rotates the three-finger layout around the
 tool axis without changing the gripper mount, tool axis, or grasp-centre
@@ -94,16 +94,16 @@ Worked example:
 
 Here t1=30 degrees, t12=0 degrees, and t123=-30 degrees:
 
-  r = 400*cos(30) + 300*cos(0) + 374.049*cos(-30)
-    = 970.346 mm
+  r = 400*cos(30) + 300*cos(0) + 400.336026*cos(-30)
+    = 993.108 mm
 
-  z = 100 + 400*sin(30) + 300*sin(0) + 374.049*sin(-30)
-    = 112.975 mm
+  z = 150 + 400*sin(30) + 300*sin(0) + 400.336026*sin(-30)
+    = 149.832 mm
 
-  x = 970.346*cos(45) = 686.138 mm
-  y = 970.346*sin(45) = 686.138 mm
+  x = 993.108*cos(45) = 702.236 mm
+  y = 993.108*sin(45) = 702.236 mm
 
-So the grasp-centre position is approximately (686.138, 686.138, 112.975) mm.
+So the grasp-centre position is approximately (702.236, 702.236, 149.832) mm.
 
 
 3. EFFECTIVE FOREARM
@@ -129,8 +129,8 @@ lengths L1 and m. Its effective second-link direction is:
 The wrist angle changes m and delta, so reach depends on joint3. For example,
 at joint3=-60 degrees:
 
-  m     = 584.917 mm
-  delta = -33.629 degrees
+  m     = 608.580 mm
+  delta = -34.729 degrees
 
 The opening does not appear in these equations because the grasp depth l_g is
 constant.
@@ -193,7 +193,7 @@ where the triangle direction is undefined.
 5. EXAMPLE IK ROUND TRIP
 ------------------------
 
-For target (686.138, 686.138, 112.975) mm with joint3=-30 degrees, IK returns
+For target (702.236, 702.236, 149.832) mm with joint3=-30 degrees, IK returns
 the original pose on the up branch (to rounding precision):
 
   theta_base = 45 degrees

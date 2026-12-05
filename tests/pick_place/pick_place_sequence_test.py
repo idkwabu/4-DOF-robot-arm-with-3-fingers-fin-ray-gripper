@@ -70,8 +70,8 @@ class Joint3ModeTests(unittest.TestCase):
         self.assertIs(pp.pick_plane_for("auto"), PICK_PLANE)
         self.assertIs(pp.pick_plane_for("down"), PICK_PLANE_DOWN)
         self.assertIs(pp.pick_plane_for(-60.0), PICK_PLANE)
-        self.assertAlmostEqual(PICK_PLANE.max_radius, 1060.0)
-        self.assertAlmostEqual(PICK_PLANE_DOWN.max_radius, 625.0)
+        self.assertAlmostEqual(PICK_PLANE.max_radius, 925.0)
+        self.assertAlmostEqual(PICK_PLANE_DOWN.max_radius, 550.0)
         self.assertAlmostEqual(DOWN_HOVER_RADIUS_MM, 500.0)
         self.assertAlmostEqual(
             PICK_PLANE_DOWN.min_radius_for(
@@ -140,29 +140,29 @@ class Joint3ModeTests(unittest.TestCase):
     def test_map_and_boundary_helpers_use_the_selected_radius(self) -> None:
         import matplotlib.pyplot as plt
 
-        self.assertEqual(gui.reach_radius_for("auto"), 1060.0)
-        self.assertEqual(gui.reach_radius_for("down"), 625.0)
+        self.assertEqual(gui.reach_radius_for("auto"), 925.0)
+        self.assertEqual(gui.reach_radius_for("down"), 550.0)
         self.assertTrue(gui.is_reachable_spawn(400.0, -100.0, PICK_PLANE_DOWN))
         self.assertFalse(gui.is_reachable_spawn(626.0, 0.0, PICK_PLANE_DOWN))
 
         figure = plt.figure()
         ax = figure.add_subplot(111)
-        gui.draw_reachability_map(ax, outer_radius=625.0)
+        gui.draw_reachability_map(ax, outer_radius=550.0)
         labels = [text.get_text() for text in ax.texts]
-        self.assertIn("625 mm reachable limit", labels)
-        self.assertIn(625.0, ax.get_xticks())
+        self.assertIn("550 mm reachable limit", labels)
+        self.assertIn(550.0, ax.get_xticks())
 
         figure_3d = plt.figure()
         ax_3d = figure_3d.add_subplot(111, projection="3d")
         line, label = gui.draw_3d_reach_boundary(
-            ax_3d, outer_radius=625.0
+            ax_3d, outer_radius=550.0
         )
         radii = [
             math.hypot(x, y)
             for x, y in zip(line.get_xdata(), line.get_ydata())
         ]
-        self.assertAlmostEqual(min(radii), 625.0, places=3)
-        self.assertEqual(label.get_text(), "625 mm reach")
+        self.assertAlmostEqual(min(radii), 550.0, places=3)
+        self.assertEqual(label.get_text(), "550 mm reach")
         plt.close(figure)
         plt.close(figure_3d)
 

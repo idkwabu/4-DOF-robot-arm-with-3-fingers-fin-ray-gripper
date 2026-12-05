@@ -432,15 +432,15 @@ agrees with it. Where anything still conflicts, the source is correct.
 
 | Symbol | Value | Meaning |
 |---|---|---|
-| `L0` | 100 mm | Fixed vertical base column, not a controlled joint |
+| `L0` | 150 mm | Fixed vertical base column, not a controlled joint |
 | `L1` | 400 mm | Upper arm, driven by `joint1` |
 | `L2` | 300 mm | Forearm, driven by `joint2` |
-| `L3` | 250 mm | Wrist link, driven by `joint3` |
+| `L3` | 312.315 mm | Wrist link, driven by `joint3` |
 | `WRIST_STEM_ANGLE` | -60° | Legacy reporting value; live FK/IK use `joint3` |
 | `GRIPPER_FINGERS` | 3 | |
-| `FINGER_LENGTH` (`Lf`) | 150 mm | Arc length of one rigid finger |
+| `FINGER_LENGTH` (`Lf`) | 91.975 mm | Arc length of one rigid finger |
 | `FINGER_OPENING_DEG` | 30° | Max swing of a finger off the tool axis |
-| `FINGER_CURL_DEG` | 60° | Fixed inward curl of the rigid finger |
+| `FINGER_CURL_DEG` | 29.288° | Fixed inward curl of the rigid finger |
 | `POSITION_TOLERANCE_MM` | 0.1 mm | FK/IK agreement tolerance |
 
 ### Five joints, three arm links
@@ -460,7 +460,7 @@ Not the wrist. The return value is the point between the fingertips, which is wh
 import robot_arm as ra
 
 ra.forward_kinematics(45, 30, -20, -60, ra.DEFAULT_CONFIG, 1.0)
-# -> CartesianPoint(x=623.8708, y=623.8708, z=65.5563) mm
+# -> CartesianPoint(x=635.8188, y=635.8188, z=95.4193) mm
 ```
 
 ### Reach envelope
@@ -472,27 +472,27 @@ grasp point is a fixed on-axis depth, so there is one envelope per `joint3`:
 
 | `joint3` | Reach |
 |---|---|
-| −120° | 56.93 – 743.07 mm |
-| −90° | 79.49 – 879.49 mm |
-| −60° (default) | 184.92 – 984.92 mm |
-| −30° | 251.36 – 1051.36 mm |
-| **0°** | 274.05 – **1074.05 mm** |
-| +30° | 251.36 – 1051.36 mm |
-| +60° | 184.92 – 984.92 mm |
-| +90° | 79.49 – 879.49 mm |
-| +120° | 56.93 – 743.07 mm |
+| −120° | 39.21 – 760.79 mm |
+| −90° | 100.27 – 900.27 mm |
+| −60° (default) | 208.58 – 1008.58 mm |
+| −30° | 276.97 – 1076.97 mm |
+| **0°** | 300.34 – **1100.34 mm** |
+| +30° | 276.97 – 1076.97 mm |
+| +60° | 208.58 – 1008.58 mm |
+| +90° | 100.27 – 900.27 mm |
+| +120° | 39.21 – 760.79 mm |
 
-**Maximum reach is 1074.05 mm, at `joint3 = 0°`** — not at the `joint3 = −60°` default,
+**Maximum reach is 1100.34 mm, at `joint3 = 0°`** — not at the `joint3 = −60°` default,
 which is the figure most references quote.
 
 The inner bound is a signed quantity reported as a distance. `m` equals `L1 = 400 mm`
-at `joint3 ≈ ±111.02°`, so the inner bound reaches zero within the allowed range; at
-either ±120° limit it is 56.93 mm. See
+at `joint3 ≈ ±112.07°`, so the inner bound reaches zero within the allowed range; at
+either ±120° limit it is 39.21 mm. See
 [known issue 13](#13-absl1---m-hides-a-sign-change).
 
 Earlier revisions had the grip depth fall as the fingers opened (`l_g = FINGER_LENGTH·cos(spread)`),
 which made the envelope a *family* of curves — one per opening. The fingers are now rigid
-curled talons and `l_g` is the **constant** 124.05 mm, so the opening splay no longer touches
+curled talons and `l_g` is the **constant** 88.02 mm, so the opening splay no longer touches
 the arm's kinematics at all. See [known issue 14](#14-opening-once-leaked-into-the-kinematic-chain).
 
 ### Verification
@@ -533,9 +533,9 @@ solid piece — there is no joint anywhere along it — and normalized `closure`
 
 ```
 spread = FINGER_OPENING_DEG · (1 − closure)        swing of the whole finger ∈ [0°, 30°]
-R_arc  = FINGER_LENGTH / radians(FINGER_CURL_DEG)  arc radius       = 143.24 mm
-R_base = R_arc · (1 − cos(FINGER_CURL_DEG))        base ring radius = 71.62 mm
-l_g    = R_arc · sin(FINGER_CURL_DEG)              grip depth       = 124.05 mm  (constant)
+R_arc  = FINGER_LENGTH / radians(FINGER_CURL_DEG)  arc radius       = 179.93 mm
+R_base = R_arc · (1 − cos(FINGER_CURL_DEG))        base ring radius = 23.00 mm
+l_g    = R_arc · sin(FINGER_CURL_DEG)              grip depth       = 88.02 mm  (constant)
 ```
 
 The three finger bases sit on a ring of radius `R_base` around the tool axis rather than
@@ -555,11 +555,11 @@ Crucially, the grip depth `l_g` is a **constant** — it no longer depends on th
 
 | `closure` | `spread` | tip off axis | tip depth |
 |---|---|---|---|
-| 0.00 (open) | 30.0° | 71.62 mm | 143.24 mm |
-| 0.25 | 22.5° | 52.92 mm | 142.01 mm |
-| 0.50 | 15.0° | 34.55 mm | 138.36 mm |
-| 0.75 | 7.5° | 16.80 mm | 132.34 mm |
-| 1.00 (closed) | 0.0° | 0.00 mm | 124.05 mm |
+| 0.00 (open) | 30.0° | 47.09 mm | 87.73 mm |
+| 0.25 | 22.5° | 35.44 mm | 90.12 mm |
+| 0.50 | 15.0° | 23.57 mm | 90.98 mm |
+| 0.75 | 7.5° | 11.69 mm | 90.27 mm |
+| 1.00 (closed) | 0.0° | 0.00 mm | 88.02 mm |
 
 The tip swings inward as the gripper closes, but the grasp centre — the point IK aims
 at — never moves.
@@ -585,10 +585,10 @@ arm into a plain two-link arm** with links `(L1, m)`.
 For the stem alone, with no finger contribution:
 
 ```
-m = |300 + 250·e^(i(-60°))| = 476.970 mm      δ = -26.996°
+m = |300 + 312.315·e^(i(-60°))| = 530.316 mm  δ = -30.669°
 ```
 
-Compare that with the naive `L2 + L3 = 550 mm`. Folding saves **73.030 mm**, because `L3`
+Compare that with the naive `L2 + L3 = 612.315 mm`. Folding saves **81.999 mm**, because `L3`
 is pitched −60° rather than collinear with `L2`. Treating the links as a simple sum
 overstates the arm's length by nearly a tenth.
 
@@ -619,21 +619,21 @@ tool axis, whose unit vector is
 Worked example, the `up` preset `(90, 60, -30, 0)`:
 
 ```
-r₂ = 400·cos(60°)               =  200.000   z₂ = 100 + 400·sin(60°)   = 446.410
-r₃ = 200 + 300·cos(30°)         =  459.808   z₃ = 446.410 + 300·sin(30°)= 596.410
-r_m = 459.808 + 250·cos(30°)    =  676.314   z_m = 596.410 + 250·sin(30°)= 721.410
-x   = 676.314·cos(90°)          =    0.000   y   = 676.314·sin(90°)     = 676.314
+r₂ = 400·cos(60°)               =  200.000   z₂ = 150 + 400·sin(60°)   = 496.410
+r₃ = 200 + 300·cos(30°)         =  459.808   z₃ = 496.410 + 300·sin(30°)= 646.410
+r_m = 459.808 + 312.315·cos(30°)=  730.211   z_m = 646.410 + 312.315·sin(30°)= 802.567
+x   = 730.211·cos(90°)          =    0.000   y   = 730.211·sin(90°)     = 730.211
 ```
 
-The grip point then advances `l_g = 124.049` mm along the tool axis, whose unit vector at
-`γ = 30°` is `(0, 0.866025, 0.500000)`, giving `(0.00, 783.74, 783.43)` mm. Verify it
+The grip point then advances `l_g = 88.021` mm along the tool axis, whose unit vector at
+`γ = 30°` is `(0, 0.866025, 0.500000)`, giving `(0.00, 806.51, 846.58)` mm. Verify it
 yourself:
 
 ```python
 import robot_arm as ra
 
 ra.forward_kinematics(90, 60, -30, 0, ra.DEFAULT_CONFIG, 1.0)
-# -> CartesianPoint(x=0.0, y=783.7436, z=783.4347) mm
+# -> CartesianPoint(x=0.0, y=806.5088, z=846.5782) mm
 ```
 
 ### The distance identity
@@ -699,11 +699,11 @@ both geometrically reachable and inside every joint limit:
 import robot_arm as ra
 
 ra.inverse_kinematics(600, 0, 0, joint3="auto", opening=1.0)
-# -> JointAngles(theta_base=0.0, joint1=57.827, joint2=-72.772, joint3=-60.0)
+# -> JointAngles(theta_base=0.0, joint1=55.605, joint2=-72.953, joint3=-60.0)
 ```
 
-The inner reach falls to zero at `joint3 ≈ ±111.02°`; at either wrist limit
-(`joint3 = ±120°`) it is 56.93 mm.
+The inner reach falls to zero at `joint3 ≈ ±112.07°`; at either wrist limit
+(`joint3 = ±120°`) it is 39.21 mm.
 The requested `joint2_up` branch is searched across all wrist candidates first; only if
 that branch has no limit-valid solution does `"auto"` try the alternate elbow branch.
 
@@ -942,7 +942,7 @@ annulus around the excluded base at the origin, 300 mm grid guides, and the
 green drop tray for context. The inner radius uses the largest ball plus the
 5 mm collision margin, so every point in the blue area is safe for every random
 radius. The map is drawn to `±1200 mm`. Its outer radius follows the **J3 mode**
-selector: `auto` uses 95–1060 mm, while `down` uses 95–625 mm. Changing the mode
+selector: `auto` uses 95–925 mm, while `down` uses 95–550 mm. Changing the mode
 redraws both the blue map and the thin 3D reach ring; if the selected spawn is
 outside the new range, the selection is cleared rather than silently moved.
 
@@ -971,10 +971,11 @@ the hover XY off along the grasp tool axis, so the open fingers do not sweep
 through the ball at maximum reach. Selecting `down` makes the vertical posture
 mandatory: every non-Home pose satisfies
 `joint1 + joint2 + joint3 = -90°`, and the map is limited to the safe
-95–625 mm annulus. A direct down hover is only valid to 507.54 mm at 190 mm
+95–550 mm annulus. A direct down hover is only valid to 534.95 mm at 190 mm
 height, so far picks hover at 500 mm along the same azimuth and descend
-diagonally to the exact grasp point with the tool still vertical. The grasp
-itself reaches to 625.60 mm for a 40 mm ball. Runs use the shared 60-frame
+diagonally to the exact grasp point with the tool still vertical. Geometry
+allows a 636.95 mm grasp radius for a 40 mm ball, but 550 mm is the
+collision-tested operating boundary. Runs use the shared 60-frame
 eased interpolation, wall-clock paced at 16 ms: 552 frames (~8.8 s) with
 mirroring off, or 652 frames (~10.4 s) with mirroring on to keep the 0.2 s servo
 settle time. A slow redraw skips display frames rather than stretching the run,
@@ -1132,10 +1133,10 @@ used: `l_g = finger_length/2 · cos(spread)`, a pre-tripod **half-length** model
 `joint3 = 0°`. The document and the code were mathematically consistent with *different*
 gripper models; that, not a typo, is why every downstream number was off.
 
-That full-length model has itself since been replaced: the fingers are now rigid curled
-talons and the grip depth is the constant `l_g = 124.05 mm` (see
+That full-length model has itself since been replaced: the fingers are now CAD-matched rigid curled
+talons and the grip depth is the constant `l_g = 88.02 mm` (see
 [issue 14](#14-opening-once-leaked-into-the-kinematic-chain)). The current figures are
-`m_g = 584.92 mm` at `joint3 = -60°` and a maximum reach of **1074.05 mm** at `joint3 = 0°`.
+`m_g = 608.58 mm` at `joint3 = -60°` and a maximum reach of **1100.34 mm** at `joint3 = 0°`.
 
 Also stale and now fixed:
 
@@ -1181,7 +1182,7 @@ removed; its `is_reachable` delegates to inverse kinematics directly.
 ### 13. `abs(L1 - m)` hides a sign change
 
 The inner reach bound is reported as `abs(L1 - m)`. With the current dimensions, `m`
-equals `L1 = 400 mm` at `joint3 ≈ ±111.02°`, inside the allowed wrist travel, so the
+equals `L1 = 400 mm` at `joint3 ≈ ±112.07°`, inside the allowed wrist travel, so the
 inner bound reaches zero there. At either wrist limit (`joint3 = ±120°`), the inner
 bound is 56.93 mm. The bound is symmetric in the sign of `joint3` because `m` depends
 on `cos(joint3)`.
@@ -1195,7 +1196,7 @@ depends on the opening, opening the gripper moved the grasp point, changed the r
 envelope, and made IK return *different joints for the same target* — at fixed joints the
 grip point slid 6.70 mm along the tool axis, which re-aimed the whole arm.
 
-`l_g` is now the constant `GRIP_DEPTH = 124.05 mm`, the depth at which the rigid curled
+`l_g` is now the constant `GRIP_DEPTH = 88.02 mm`, the depth at which the rigid curled
 fingers meet the axis when closed, and `_gripper_pose_params` no longer derives it from the
 opening. The opening only swings the fingers. `mind/verify_kinematics_down.py` asserts the
 grip point is identical across every opening to machine precision. The `opening` arguments
