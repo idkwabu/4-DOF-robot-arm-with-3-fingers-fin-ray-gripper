@@ -1,8 +1,15 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+KEYBOARD_DIR = REPO_ROOT / "keyboard_control"
+for _path in (REPO_ROOT, KEYBOARD_DIR):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
 import keyboard_control as kb
 
@@ -73,8 +80,8 @@ class KeyboardControlTests(unittest.TestCase):
 
     def test_every_jog_key_maps_to_the_expected_joint(self):
         cases = (
-            ("A", "base", -1.0),
-            ("D", "base", 1.0),
+            ("A", "base", 1.0),
+            ("D", "base", -1.0),
             ("W", "joint1", 1.0),
             ("S", "joint1", -1.0),
             ("Q", "joint2", 1.0),
@@ -138,7 +145,7 @@ class KeyboardControlTests(unittest.TestCase):
     def test_reset_key_returns_to_the_default_pose(self):
         with tempfile.TemporaryDirectory() as directory:
             controller, _ = self.controller(directory, base=45)
-            controller.tick(0.2, frozenset({"D"}))
+            controller.tick(0.2, frozenset({"A"}))
             self.assertGreater(controller.pose["base"], 45)
 
             controller.tick(0.2, frozenset({"R"}))

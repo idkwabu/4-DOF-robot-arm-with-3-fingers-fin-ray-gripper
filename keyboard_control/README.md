@@ -51,7 +51,7 @@ Run the tests:
 
 | Key | Action |
 |---|---|
-| `A` / `D` | base yaw − / + |
+| `A` / `D` | base yaw + / - |
 | `W` / `S` | joint1 tilt + / − (clamped to `0..180`; `90` is straight up) |
 | `Q` / `E` | joint2 tilt + / − |
 | `Up` / `Down` | joint3 tilt + / − |
@@ -111,7 +111,7 @@ map, and the state writer; there is no second window and no duplicate controller
   then built-in defaults. Starting control never snaps to a preset.
 - Jogs at a fixed velocity while a key is held and writes at 20 Hz by default. The CLI
   reads global key state; the GUI reads only keys held while its window has focus.
-- Every value is clamped to the shared limits in `robot_contract.py`. The gripper uses the
+- Every value is clamped to the shared limits in `core/robot_contract.py`. The gripper uses the
   normalized `0..1` closure (`0` open, `1` closed); legacy `0..100` opening percentages are
   inverted on read.
 - Writes the root `robot_state.json` and mirrors to `mind/robot_state.json`. Pass
@@ -159,3 +159,5 @@ For slower, finer motion:
 | State file is not changing | Check `--dry-run`, `--state`, or file permissions |
 | `Could not update ... file is locked` | Close anything holding `robot_state.json` open |
 | Motion is too fast or too slow | Tune `--speed`, `--roll-speed`, and `--grip-speed` |
+
+

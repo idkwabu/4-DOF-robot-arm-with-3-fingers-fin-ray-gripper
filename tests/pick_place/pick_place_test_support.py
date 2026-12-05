@@ -23,9 +23,11 @@ matplotlib.use("Agg")
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 BASE_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = BASE_DIR.parent
-sys.path.insert(0, str(PROJECT_ROOT))
-sys.path.insert(0, str(BASE_DIR))
+PROJECT_ROOT = BASE_DIR.parents[1]
+PICK_PLACE_DEMO_DIR = PROJECT_ROOT / "pick_place_demo"
+for _path in (PROJECT_ROOT, PICK_PLACE_DEMO_DIR):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
 from movements import pick_place as pp
 from movements import robot_arm as ra

@@ -14,6 +14,16 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+KEYBOARD_DIR = REPO_ROOT / "keyboard_control"
+MOVEMENTS_DIR = REPO_ROOT / "movements"
+for _path in (REPO_ROOT, KEYBOARD_DIR, MOVEMENTS_DIR):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
 import keyboard_control as kc
 import keyboard_gui as kg
 import robot_arm as ra
@@ -286,7 +296,7 @@ class ControllerActionTests(unittest.TestCase):
     def test_reset_restores_default_pose(self):
         with tempfile.TemporaryDirectory() as directory:
             controller = self.make_controller(directory, base=45)
-            controller.tick(0.2, frozenset({"D"}))
+            controller.tick(0.2, frozenset({"A"}))
             self.assertGreater(controller.pose["base"], 45)
 
             controller.reset()

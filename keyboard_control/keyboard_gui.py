@@ -28,7 +28,7 @@ for _path in (REPO_ROOT, MOVEMENTS_DIR):
 
 import keyboard_control as kc  # noqa: E402
 import robot_arm as ra  # noqa: E402
-from gui_view import on_mouse_wheel as _on_mouse_wheel_event  # noqa: E402
+from gui.view import on_mouse_wheel as _on_mouse_wheel_event  # noqa: E402
 from keyboard_gui_support import (  # noqa: E402
     bind_root_keys as _bind_root_keys,
     cancel_after as _cancel_after,
@@ -40,9 +40,9 @@ from keyboard_gui_support import (  # noqa: E402
     schedule_after as _schedule_after,
     tick_delta as _tick_delta,
 )
-from gui_widgets import load_tk_matplotlib as _load_tk_matplotlib  # noqa: E402
-from state_utils import state_to_angles  # noqa: E402
-from view_limits import (  # noqa: E402
+from gui.widgets import load_tk_matplotlib as _load_tk_matplotlib  # noqa: E402
+from core.state_utils import state_to_angles  # noqa: E402
+from gui.view_limits import (  # noqa: E402
     ZOOM_IN_FACTOR,
     ZOOM_OUT_FACTOR,
     origin_centered_limits,
@@ -427,3 +427,5 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+

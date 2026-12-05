@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from robot_contract import normalize_gripper_value, replace_with_retry
+from core.robot_contract import normalize_gripper_value, replace_with_retry
 
 
 class NormalizeGripperValueTests(unittest.TestCase):
@@ -40,7 +40,7 @@ class ReplaceWithRetryTests(unittest.TestCase):
                     raise PermissionError(5, "Access is denied")
                 return real_replace(source, destination)
 
-            with patch("robot_contract.os.replace", side_effect=flaky_replace):
+            with patch("core.robot_contract.os.replace", side_effect=flaky_replace):
                 replace_with_retry(temp, target, attempts=3, delay=0)
 
             self.assertEqual(len(calls), 2)
@@ -54,7 +54,7 @@ class ReplaceWithRetryTests(unittest.TestCase):
             temp = target.with_name(target.name + ".tmp")
             temp.write_text("new", encoding="utf-8")
 
-            with patch("robot_contract.os.replace",
+            with patch("core.robot_contract.os.replace",
                        side_effect=PermissionError(5, "Access is denied")):
                 replace_with_retry(temp, target, attempts=2, delay=0)
 
@@ -64,3 +64,5 @@ class ReplaceWithRetryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+

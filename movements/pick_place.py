@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from movements import robot_arm as ra
-from state_utils import pose_from_angles  # noqa: E402
+from core.state_utils import pose_from_angles  # noqa: E402
 
 # Physical/demo defaults.  The gripper is normalized closure: 0 = open, 1 = shut.
 # The ball radius has one source of truth: the renderer's visual sphere.
@@ -612,3 +612,4 @@ def build_frames(
         previous = wp
 
     return tuple(frames)
+

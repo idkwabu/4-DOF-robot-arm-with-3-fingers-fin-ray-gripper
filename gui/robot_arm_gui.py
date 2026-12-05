@@ -6,7 +6,7 @@ DUM-E Robot Arm — Tkinter GUI (5 core workflow stages).
 
 Run it with:
 
-    python robot_arm_gui.py
+    python gui/robot_arm_gui.py
 
 The Visualization tab embeds the SAME matplotlib 3D renderer as the CLI
 (``robot_arm.draw_robot``), so the picture inside the UI is identical to
@@ -24,28 +24,35 @@ from __future__ import annotations
 import contextlib
 import io
 import math
+import sys
 import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Optional
 
-import robot_arm as ra  # also puts the repository root on sys.path
-from gui_animation import (  # noqa: E402
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MOVEMENTS_DIR = REPO_ROOT / "movements"
+for _path in (REPO_ROOT, MOVEMENTS_DIR):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+import robot_arm as ra  # noqa: E402
+from gui.animation import (  # noqa: E402
     finish as _anim_finish_state,
     prepare as _prepare_animation,
     step as _anim_step_state,
     stop as _anim_stop_state,
 )
-from gui_pose import resolve_xyz_pose  # noqa: E402
-from gui_view import (  # noqa: E402
+from gui.pose import resolve_xyz_pose  # noqa: E402
+from gui.view import (  # noqa: E402
     ensure_view_limits as _ensure_view_limits_state,
     fit_view as _fit_view_state,
     grid_span as _grid_span_state,
     on_mouse_wheel as _on_mouse_wheel_event,
     zoom_by as _zoom_by,
 )
-from gui_widgets import (
+from gui.widgets import (
     UI_FONT,
     _Field,
     _Output,
@@ -59,9 +66,9 @@ from gui_widgets import (
     joint_values_grid,
     target_values_grid,
 )
-from state_io import write_json_atomic
-from state_utils import pose_from_angles  # noqa: E402
-from view_limits import (
+from core.state_io import write_json_atomic
+from core.state_utils import pose_from_angles  # noqa: E402
+from gui.view_limits import (
     Limits,
     ZOOM_IN_FACTOR,
     ZOOM_OUT_FACTOR,
@@ -761,3 +768,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+

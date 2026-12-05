@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from view_limits import (
+from gui.view_limits import (
     box_aspect_for_limits,
     contains_origin,
     grid_ticks,
@@ -166,3 +166,4 @@ class ContainsOriginTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

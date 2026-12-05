@@ -119,18 +119,18 @@ pip install torch transformers matplotlib numpy
 | `python Dum-E-2finger.py` | Full Dum-E GUI with two symmetrical fingers; every mode, including Pick & place, uses that config |
 | `python pick_place_demo/ball_pick_place_demo.py` | Standalone ball-pick demo window backed by the same shared controller as `Dum-E.py` |
 | `python mind/mind.py` | The brain on its own, as a CLI. Useful for debugging the pipeline |
-| `python movements/robot_arm_gui.py` | Kinematics sandbox: sliders, FK/IK, reach envelope |
-| `python movements/robot_arm_2finger_gui.py` | Same kinematics sandbox with two symmetric fingers (same dimensions) |
+| `python gui/robot_arm_gui.py` | Kinematics sandbox: sliders, FK/IK, reach envelope |
+| `python gui/robot_arm_2finger_gui.py` | Same kinematics sandbox with two symmetric fingers (same dimensions) |
 | `python vision/hand_recognition.py` | Continuous palm-pose IK control from a webcam |
 | `python keyboard_control/keyboard_control.py` | Continuous keyboard jog control on Windows |
 | `python keyboard_control/keyboard_gui.py` | Tkinter keyboard simulator with the same 3D renderer as `movements` |
 
 `Dum-E.py`, `Dum-E-2finger.py` and `mind/mind.py` both need the model weights to answer anything the
-deterministic parser does not cover. `movements/robot_arm_gui.py` does not.
+deterministic parser does not cover. `gui/robot_arm_gui.py` does not.
 
-All Tkinter arm simulators (`Dum-E.py`, `movements/robot_arm_gui.py`,
+All Tkinter arm simulators (`Dum-E.py`, `gui/robot_arm_gui.py`,
 `keyboard_control/keyboard_gui.py`, and the standalone pick-place demo) share the origin-centred view and zoom helpers in
-`view_limits.py`. Every view box is centred on `(0, 0, 0)`, so the arm origin is also the
+`gui/view_limits.py`. Every view box is centred on `(0, 0, 0)`, so the arm origin is also the
 centre of all three grid planes and their common intersection. Mouse-wheel or
 `Zoom in`/`Zoom out`/`Fit view` controls keep that centre fixed. The grid uses a
 fixed 300 mm world scale (`0, 300, 600, 900, …` and their negatives), so zooming
@@ -161,7 +161,7 @@ python mind/merge_robot.py
 
 `merge_robot.py` loads the base model from Hugging Face in fp16 on CPU, applies the
 adapter, and writes 2 GB shards, so **it needs a network connection and a few GB of disk**.
-`movements/robot_arm_gui.py` needs no model and works immediately.
+`gui/robot_arm_gui.py` needs no model and works immediately.
 
 If the weights are missing, `Dum-E.py` and `mind/mind.py` do **not** degrade gracefully.
 `_load_model()` has no error handling, so the first prompt that needs the model raises an
@@ -171,7 +171,7 @@ exits. You will get a stack trace, not a message telling you to run `merge_robot
 ### Running the tests
 
 ```bash
-python mind/test_resolver.py
+python tests/test_resolver.py
 ```
 
 ---
@@ -207,16 +207,16 @@ Dum-E.py     mind/mind.py          <- language layer
 | `Dum-E.py` | Main GUI. Imports the parser, state files, kinematics, renderer, keyboard controller, pick-place controller and Tk widgets from the shared modules, re-exporting the legacy adapter API for launchers and tests. |
 | `Dum-E-2finger.py` | Launches the main GUI with the same parser and kinematics, configured for two symmetrical fingers via `RobotConfig(gripper_fingers=2)`. |
 | `dume_compat.py` | Shared legacy Dum-E config, kinematics and renderer adapters over `movements/robot_arm.py`; re-exported by `Dum-E.py` so older scripts keep working. |
-| `state_utils.py` | Shared conversion between persisted six-value robot state and `JointAngles`, used by the GUI, keyboard simulator and pick-place controller. |
-| `state_io.py` | Shared atomic JSON writer used by the state-file writers in the GUI, CLI, keyboard and vision controllers. |
-| `robot_contract.py` | Shared joint-limit contract imported by the GUI, CLI brain, and kinematics module. |
+| `core/state_utils.py` | Shared conversion between persisted six-value robot state and `JointAngles`, used by the GUI, keyboard simulator and pick-place controller. |
+| `core/state_io.py` | Shared atomic JSON writer used by the state-file writers in the GUI, CLI, keyboard and vision controllers. |
+| `core/robot_contract.py` | Shared joint-limit contract imported by the GUI, CLI brain, and kinematics module. |
 | `mind/mind.py` | The language layer alone, as a CLI. Owns the parser, resolver, state files and local model loader reused by the GUI. |
 | `mind/system_prompt.txt` | The contract handed to the model. Defines actions and directions. |
 | `mind/generate_robot_dataset.py` | Turns seed phrases into the training set. |
 | `mind/train_robot.py` | QLoRA fine-tuning. |
 | `mind/merge_robot.py` | Merges the adapter into a standalone model. |
 | `mind/verify_model.py` | End-to-end accuracy and prompt-staleness checks. |
-| `mind/test_resolver.py` | Resolver regression suite. |
+| `tests/test_resolver.py` | Resolver regression suite. |
 | `mind/robot_dataset.jsonl` | 3990 training rows. |
 | `mind/robot_dataset_eval.jsonl` | 1716 holdout rows. |
 | `movements/robot_arm.py` | Forward/inverse kinematics, gripper, reach envelope. |
@@ -224,13 +224,13 @@ Dum-E.py     mind/mind.py          <- language layer
 | `pick_place_demo/pick_place_gui.py` | Shared pick-place controller: 2D spawn map, 3D decorations, config-bound IK/FK and state writes. |
 | `pick_place_demo/ball_pick_place_demo.py` | Thin standalone launcher for the shared pick-place controller. |
 | `pick_place_demo/pick_place_calculations.md` | Derivations for the ten poses, both reach annuli, down-wrist limits and roll selection. |
-| `view_limits.py` | Shared origin-anchored zoom, fixed 300 mm world-grid and wall-clock pacing constants for every Tkinter arm simulator. |
-| `gui_view.py` | Shared view-box transitions: base/zoomed limits, mouse-wheel zoom, fit and animation-limit sync. |
-| `gui_animation.py` | Shared wall-clock animation scheduler: absolute ticks, frame skipping after slow redraws and stop/finish state. |
-| `gui_widgets.py` | Shared Tk widgets, aligned input/target grids, joint-value panels and lazy Tk/Matplotlib canvas setup used by the desktop apps. |
-| `gui_pose.py` | Shared XYZ-panel solver that turns typed coordinates, J3 mode, roll and grip into IK inputs for both desktop apps. |
-| `movements/robot_arm_gui.py` | Tkinter + Matplotlib control panel for the above. |
-| `movements/robot_arm_2finger_gui.py` | Alternate kinematics GUI with two symmetric fingers; reuses the same arm model and dimensions. |
+| `gui/view_limits.py` | Shared origin-anchored zoom, fixed 300 mm world-grid and wall-clock pacing constants for every Tkinter arm simulator. |
+| `gui/view.py` | Shared view-box transitions: base/zoomed limits, mouse-wheel zoom, fit and animation-limit sync. |
+| `gui/animation.py` | Shared wall-clock animation scheduler: absolute ticks, frame skipping after slow redraws and stop/finish state. |
+| `gui/widgets.py` | Shared Tk widgets, aligned input/target grids, joint-value panels and lazy Tk/Matplotlib canvas setup used by the desktop apps. |
+| `gui/pose.py` | Shared XYZ-panel solver that turns typed coordinates, J3 mode, roll and grip into IK inputs for both desktop apps. |
+| `gui/robot_arm_gui.py` | Tkinter + Matplotlib control panel for the above. |
+| `gui/robot_arm_2finger_gui.py` | Alternate kinematics GUI with two symmetric fingers; reuses the same arm model and dimensions. |
 | `keyboard_control/keyboard_control.py` | Shared held-key jog controller and state-file writer. |
 | `keyboard_control/keyboard_gui.py` | Tkinter keyboard simulator using the shared renderer and view helpers. |
 | `keyboard_control/keyboard_gui_support.py` | Shared key bindings, held-key handling, run-state text, poll scheduling and pose-write gate. |
@@ -241,16 +241,16 @@ Dum-E.py     mind/mind.py          <- language layer
 parser, resolver, state files and model loader; `movements/robot_arm.py` owns the kinematics,
 animation interpolation and 3-D renderer; `movements/pick_place.py` owns the pure sequence;
 `pick_place_demo/pick_place_gui.py` owns the shared pick-place controller; `keyboard_control/` owns continuous
-jogging and its shared Tk glue; `view_limits.py` owns the origin-anchored zoom and shared pacing constants;
-`gui_view.py` owns the view-box transitions; `gui_animation.py` owns the wall-clock frame
-scheduler; `gui_widgets.py` owns the Tk widgets, aligned input/target grids and Matplotlib
-canvas setup; `gui_pose.py` owns the shared XYZ-panel IK call; `state_utils.py` owns both
-directions of the six-key state mapping; `state_io.py` owns atomic JSON persistence; and
+jogging and its shared Tk glue; `gui/view_limits.py` owns the origin-anchored zoom and shared pacing constants;
+`gui/view.py` owns the view-box transitions; `gui/animation.py` owns the wall-clock frame
+scheduler; `gui/widgets.py` owns the Tk widgets, aligned input/target grids and Matplotlib
+canvas setup; `gui/pose.py` owns the shared XYZ-panel IK call; `core/state_utils.py` owns both
+directions of the six-key state mapping; `core/state_io.py` owns atomic JSON persistence; and
 `dume_compat.py` owns the legacy adapters.
 
 Thin adapters live in `dume_compat.py` and are re-exported by `Dum-E.py` only where the old
 single-file API differs from the shared modules (for example the legacy `finger_count` config
-names and the renderer's historical `(angles, opening, target)` draw order). `robot_contract.py`
+names and the renderer's historical `(angles, opening, target)` draw order). `core/robot_contract.py`
 remains the single source of physical joint limits, so the GUI, CLI, bridge and kinematics
 cannot drift on the contract.
 
@@ -1006,11 +1006,11 @@ Each waypoint writes a complete six-key pose to `mind/robot_state.json`. The
 hardware. **Stop** cancels the remaining waypoints.
 
 The pure sequence logic lives in `movements/pick_place.py`; the shared GUI controller
-lives in `pick_place_demo/pick_place_gui.py`. Their tests are in `movements/test_robot_arm.py`,
-`pick_place_demo/pick_place_sequence_test.py`,
-`pick_place_demo/pick_place_geometry_test.py`,
-`pick_place_demo/pick_place_controller_test.py`, and `mind/test_dume_runtime.py`
-(`python -m unittest discover -s pick_place_demo -p '*_test.py'` for the demo suite).
+lives in `pick_place_demo/pick_place_gui.py`. Their tests are in `tests/test_robot_arm.py`,
+`tests/pick_place/pick_place_sequence_test.py`,
+`tests/pick_place/pick_place_geometry_test.py`,
+`tests/pick_place/pick_place_controller_test.py`, and `tests/test_dume_runtime.py`
+(`python -m unittest discover -s tests/pick_place -p '*_test.py'` for the demo suite).
 
 ---
 
@@ -1021,7 +1021,7 @@ committed scripts — the rest were run ad hoc and are not in the repository.
 
 | Check | Where it lives | Result |
 |---|---|---|
-| Resolver suite | `mind/test_resolver.py` | **736 checks, 0 failed** |
+| Resolver suite | `tests/test_resolver.py` | **736 checks, 0 failed** |
 | Unittest suites | root / `movements` / `pick_place_demo` / `mind` | **31 + 40 + 60 + 44 passed, 0 failed** |
 | Static analysis | `pyrightconfig.json` | **0 errors, 0 warnings** |
 | FK -> IK -> FK round-trip | `robot_arm.verify_fk_ik()` | **40 / 40** at 0.000000 mm |
@@ -1046,7 +1046,7 @@ and model combined.
 Reproduce the committed checks with:
 
 ```bash
-python mind/test_resolver.py
+python tests/test_resolver.py
 python mind/verify_model.py
 ```
 
@@ -1061,7 +1061,7 @@ The previously reported `RobotArm` facade argument-forwarding defect is fixed; s
 ### 1. Joint-limit drift between kinematics copies — resolved
 
 `Dum-E.py`, `mind/mind.py`, `movements/robot_arm.py` and the keyboard bridge all import the
-physical joint ranges from `robot_contract.py`: base is `−180–180°`, shoulder/joint1 is
+physical joint ranges from `core/robot_contract.py`: base is `−180–180°`, shoulder/joint1 is
 `0–180°`, elbow/joint2 is `−150–150°`, and wrist/joint3 is `−120–120°`. `Dum-E.py` now calls
 the shared kinematics directly instead of carrying a second mathematical implementation, so
 the GUI and CLI cannot drift in behavior either.
@@ -1221,3 +1221,6 @@ For anything the sub-documents disagree on, the source code wins.
 ## License
 
 No license file is present. All rights reserved by default.
+
+
+

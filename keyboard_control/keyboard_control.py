@@ -25,8 +25,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from robot_contract import JOINT_LIMITS, normalize_gripper_value  # noqa: E402
-from state_io import write_pose_files  # noqa: E402
+from core.robot_contract import JOINT_LIMITS, normalize_gripper_value  # noqa: E402
+from core.state_io import write_pose_files  # noqa: E402
 
 ROOT_STATE_FILE = REPO_ROOT / "robot_state.json"
 MIND_STATE_FILE = REPO_ROOT / "mind" / "robot_state.json"
@@ -78,8 +78,8 @@ VK_CODES: Dict[str, int] = {
 
 # key -> (joint, direction).  Opposing keys cancel, so A+D means no motion.
 JOG_KEYS: Dict[str, tuple[str, float]] = {
-    "A": ("base", -1.0),
-    "D": ("base", 1.0),
+    "A": ("base", 1.0),
+    "D": ("base", -1.0),
     "W": ("joint1", 1.0),
     "S": ("joint1", -1.0),
     "Q": ("joint2", 1.0),
@@ -429,3 +429,5 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+

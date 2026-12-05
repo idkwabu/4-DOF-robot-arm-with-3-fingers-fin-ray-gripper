@@ -14,9 +14,18 @@ from unittest.mock import Mock, patch
 
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MOVEMENTS_DIR = REPO_ROOT / "movements"
+for _path in (REPO_ROOT, MOVEMENTS_DIR):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
 import robot_arm as ra
-import robot_arm_gui as ragui
-from robot_arm_gui import RobotArmApp, _same_pose
+from gui import robot_arm_gui as ragui
+from gui.robot_arm_gui import RobotArmApp, _same_pose
 
 
 class RobotArmFacadeTests(unittest.TestCase):

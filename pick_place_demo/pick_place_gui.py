@@ -25,7 +25,7 @@ from matplotlib.patches import Circle, Rectangle
 
 from movements import pick_place as pp
 from movements import robot_arm as ra
-from view_limits import GRID_STEP_MM
+from gui.view_limits import GRID_STEP_MM
 
 try:  # ``Dum-E.py`` puts mind/mind.py directly on sys.path.
     from mind import mind as brain  # type: ignore
@@ -600,3 +600,4 @@ class PickPlaceController:
 
     def close(self) -> None:
         self.stop("Closed.")
+

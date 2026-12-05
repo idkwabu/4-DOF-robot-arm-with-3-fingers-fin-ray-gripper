@@ -6,8 +6,8 @@ from typing import Any, cast
 
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR.parent))
-from robot_contract import JOINT_LIMITS, normalize_gripper_value
-from state_io import write_json_atomic
+from core.robot_contract import JOINT_LIMITS, normalize_gripper_value
+from core.state_io import write_json_atomic
 
 MODEL_PATH = BASE_DIR / "dum-e-qwen3-merged"
 COMMAND_FILE = BASE_DIR / "robot_command.json"
@@ -817,3 +817,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+

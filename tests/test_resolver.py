@@ -14,7 +14,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MIND_DIR = REPO_ROOT / "mind"
+for _path in (REPO_ROOT, MIND_DIR):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
 import mind
 

@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from robot_contract import JOINT_LIMITS, normalize_gripper_value
+from core.robot_contract import JOINT_LIMITS, normalize_gripper_value
 
 
 JOINT_RANGES = dict(JOINT_LIMITS)
@@ -110,3 +110,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

@@ -22,8 +22,10 @@ from unittest.mock import Mock, patch
 
 
 APP_PATH = Path(__file__).resolve().parents[1] / "Dum-E.py"
-sys.path.insert(0, str(APP_PATH.parent / "mind"))
-sys.path.insert(0, str(APP_PATH.parent / "movements"))
+REPO_ROOT = APP_PATH.parent
+for _path in (REPO_ROOT, REPO_ROOT / "mind", REPO_ROOT / "movements"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 import mind as brain
 import robot_arm as movement_arm
 

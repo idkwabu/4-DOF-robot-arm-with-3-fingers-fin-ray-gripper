@@ -10,9 +10,9 @@ import sys
 from pathlib import Path
 from typing import Mapping
 
-BASE_DIR = Path(__file__).resolve().parent
-MOVEMENTS_DIR = BASE_DIR / "movements"
-for _directory in (BASE_DIR, MOVEMENTS_DIR):
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MOVEMENTS_DIR = REPO_ROOT / "movements"
+for _directory in (REPO_ROOT, MOVEMENTS_DIR):
     if str(_directory) not in sys.path:
         sys.path.insert(0, str(_directory))
 
@@ -38,5 +38,5 @@ def pose_from_angles(angles: ra.JointAngles, opening: float) -> dict[str, float]
         "joint2": angles.joint2,
         "joint3": angles.joint3,
         "gripper_roll": angles.joint4,
-        "gripper": float(opening),
+        "gripper": opening,
     }

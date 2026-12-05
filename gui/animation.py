@@ -11,7 +11,7 @@ import time
 import tkinter as tk
 from typing import Any, Callable, Optional
 
-from view_limits import VIZ_ANIM_FRAME_MS, origin_centered_limits, zoom_limits
+from gui.view_limits import VIZ_ANIM_FRAME_MS, origin_centered_limits, zoom_limits
 
 
 def prepare(
@@ -116,3 +116,4 @@ def finish(owner: Any, *, canvas_attr: str = "viz_canvas") -> None:
     if getattr(owner, "_anim_base_limits", None) is not None:
         owner.base_view_limits = owner._anim_base_limits
         owner.view_limits = owner._anim_limits
+

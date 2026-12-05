@@ -232,3 +232,4 @@ For any change in this folder, rerun the full verification gate, not just these
 tests. At minimum the pick/place suite must stay at **60 tests, 0 failures,
 0 skips**, and the generated function matrix must remain at **0 FAIL** and
 **0 SKIPPED**.
+

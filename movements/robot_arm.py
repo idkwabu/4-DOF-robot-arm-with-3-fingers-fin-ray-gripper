@@ -42,8 +42,8 @@ from typing import Dict, Sequence, Tuple, cast
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from robot_contract import JOINT_LIMITS
-from view_limits import (
+from core.robot_contract import JOINT_LIMITS
+from gui.view_limits import (
     GRID_STEP_MM,
     VIZ_ANIM_FRAMES,
     VIZ_ANIM_FRAME_MS,
@@ -2572,3 +2572,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

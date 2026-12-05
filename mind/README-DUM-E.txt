@@ -175,3 +175,4 @@ Qwen3 defaults to a thinking mode that emits a <think> preamble and never
 reaches the JSON. Both mind.py and train_robot.py call apply_chat_template
 with enable_thinking=False, and they must agree: training without it teaches a
 format the runtime never asks for.
+

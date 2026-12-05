@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import unittest
 
-from pick_place_demo.pick_place_test_support import *  # noqa: F401,F403
+from tests.pick_place.pick_place_test_support import *  # noqa: F401,F403
 
 
 class ZoneAndHoverTests(unittest.TestCase):

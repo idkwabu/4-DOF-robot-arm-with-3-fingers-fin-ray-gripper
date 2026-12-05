@@ -21,7 +21,7 @@ for _directory in (BASE_DIR, MOVEMENTS_DIR):
         sys.path.insert(0, str(_directory))
 
 import robot_arm as ra  # noqa: E402
-from view_limits import Limits  # noqa: E402
+from gui.view_limits import Limits  # noqa: E402
 
 
 class RobotConfig(ra.RobotConfig):
@@ -271,3 +271,4 @@ def animation_limits(
             for lo, hi in bounds
         ),
     )
+

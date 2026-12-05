@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from view_limits import (
+from gui.view_limits import (
     Limits,
     ZOOM_IN_FACTOR,
     ZOOM_OUT_FACTOR,
@@ -92,9 +92,11 @@ def _fallback_for(owner: Any) -> Any:
         return fallback
     state = getattr(owner, "state", None)
     if state is not None:
-        from state_utils import state_to_angles
+        from core.state_utils import state_to_angles
 
         return state_to_angles(state)
     import robot_arm as ra
 
     return ra.HOME_ANGLES
+
+

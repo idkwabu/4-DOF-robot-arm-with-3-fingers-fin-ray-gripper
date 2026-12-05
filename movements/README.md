@@ -41,7 +41,7 @@ joint-limit validation, FK→IK→FK verification, a 3D visualization — plus
 **smooth joint-space animations** between poses (CLI option `7` and the GUI
 `Animate` button), in which the gripper closure is animated *in step* with the
 arm rather than snapping — available both as a text CLI (`robot_arm.py`) and as a
-**tkinter desktop GUI** (`robot_arm_gui.py`) with the 5 workflow stages.
+**tkinter desktop GUI** (`gui/robot_arm_gui.py`) with the 5 workflow stages.
 Deliberately **not** implemented: Arduino, serial, servo control, camera,
 vision, speech, LLM/AI, web, databases, motion planning.
 
@@ -80,12 +80,12 @@ The kinematics interface uses these files:
 - `robot_arm.py` — the kinematics core (import it as a library, run it as a CLI).
 - `pick_place.py` — pure ten-waypoint ball sequence, frame interpolation and
   world-fixed roll policy; IK/FK are injected so it never imports Tk or JSON.
-- `robot_arm_gui.py` — the tkinter desktop UI (imports `robot_arm`).
+- `gui/robot_arm_gui.py` — the tkinter desktop UI (imports `robot_arm`).
 - `robot_arm_2finger_gui.py` — the same simulator configured with two
   diametrically opposed fingers; all arm and finger dimensions stay unchanged.
 - `../pick_place_demo/pick_place_gui.py` — shared pick-place controller used by both the main
   `Dum-E.py` mode and the standalone demo launcher.
-- `../robot_contract.py` — shared joint limits for the robot interfaces.
+- `../core/robot_contract.py` — shared joint limits for the robot interfaces.
 
 ---
 
@@ -384,7 +384,7 @@ within limits (up):     True
 ### 4.3 Desktop GUI (5 workflow stages)
 
 ```bash
-python robot_arm_gui.py
+python gui/gui/robot_arm_gui.py
 ```
 
 Opens a native tkinter window with a notebook of the **5 core stages** — type
@@ -926,7 +926,7 @@ zoomed box; the base platform and L0 column stay fixed.
   `gripper_pose`/`finger_tips`) → IK → workspace validation →
   joint-limit validation → FK/IK verification → visualization (`draw_robot`
   + `plot_robot`) → `RobotArm` facade → CLI → `main()`.
-- `robot_arm_gui.py` wraps the core in a tkinter notebook (FK, IK,
+- `gui/robot_arm_gui.py` wraps the core in a tkinter notebook (FK, IK,
   Reachability, Verification, Visualization) and reuses `draw_robot` so the
   embedded 3D view is identical to the CLI plot.
 
@@ -949,7 +949,7 @@ classic robot questions:
 
 It is pure mathematics + a 3D plot: no Arduino, no servos, no hardware. It is
 the *brain* that a future controller would call. Everything lives in
-`robot_arm.py` (math core + CLI), with `robot_arm_gui.py` (tkinter UI) on top.
+`robot_arm.py` (math core + CLI), with `gui/robot_arm_gui.py` (tkinter UI) on top.
 
 ### 12.2 The physical model — four arm joints, gripper roll, three links, one stem, three fingers
 
@@ -965,7 +965,7 @@ Base ──(L0=100 mm fixed)── joint1 ──(L1=400 mm)── joint2 ──(
   connects the base to `joint1` and cannot tilt.
 - **`joint1`** (shoulder / L1 tilt): lifts/lowers link 1 in a vertical plane.
   Measured from horizontal outward; `joint1 = 0` → arm horizontal, positive rises,
-  negative falls. Range −90°..90°, shared with the command brain via `robot_contract.py`.
+  negative falls. Range −90°..90°, shared with the command brain via `core/robot_contract.py`.
 - **`joint2`** (elbow / L2 tilt): bends link 2 *relative to* link 1. `0` → arm straight.
   Range ±150°.
 - **Stem `L3`**: a rigid 250 mm segment connected by the commandable `joint3`
@@ -1121,7 +1121,7 @@ pose is recovered for front-facing inputs.
 ```
                      ┌─────────────────────────────┐
    python robot_arm.py  │  robot_arm.py (math core)  │
-     (text menu)        │  FK · IK · reach · limits  │  python robot_arm_gui.py
+     (text menu)        │  FK · IK · reach · limits  │  python gui/gui/robot_arm_gui.py
    cli() ───────────────►  · verify · plot            │◄────────────── (tkinter app)
                      │  RobotArm facade             │   5 tabs, same draw_robot
                      └─────────────────────────────┘
@@ -1275,3 +1275,4 @@ still eased during an animation.
 - **Joint-space interpolation** — per-joint linear motion between two poses
   (what real servos approximate), the opposite of a Cartesian straight-line
   hand path.
+

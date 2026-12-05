@@ -6,8 +6,8 @@ The heavy lifting lives in tested modules:
     mind/mind.py                 command parsing, state files, local model
     movements/robot_arm.py       kinematics, animation and the 3D renderer
     keyboard_control/            continuous keyboard jogging
-    view_limits.py               origin-centred zoom/grid view boxes
-    gui_widgets.py               small Tk entry/output widgets
+    gui/view_limits.py           origin-centred zoom/grid view boxes
+    gui/widgets.py               small Tk entry/output widgets
 
 This file composes those modules into one Tkinter window: a Command tab, pose
 and XYZ inputs, Keyboard jogging, a ball Pick & place mode, and a single shared
@@ -48,8 +48,8 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any, Optional
 
-from robot_contract import JOINT_LIMITS
-from view_limits import (
+from core.robot_contract import JOINT_LIMITS
+from gui.view_limits import (
     Limits,
     ZOOM_IN_FACTOR,
     ZOOM_OUT_FACTOR,
@@ -80,7 +80,7 @@ from keyboard_gui_support import (  # noqa: E402
     tick_delta as _tick_delta,
 )
 from pick_place_demo import pick_place_gui as pick_gui  # noqa: E402
-from gui_widgets import (  # noqa: E402
+from gui.widgets import (  # noqa: E402
     UI_FONT,
     UI_PAD_X,
     UI_PAD_Y,
@@ -118,21 +118,21 @@ from dume_compat import (  # noqa: E402
     inverse_kinematics,
     verify_fk_ik,
 )
-from gui_animation import (  # noqa: E402
+from gui.animation import (  # noqa: E402
     finish as _anim_finish_state,
     prepare as _prepare_animation,
     step as _anim_step_state,
     stop as _anim_stop_state,
 )
-from gui_pose import resolve_xyz_pose  # noqa: E402
-from gui_view import (  # noqa: E402
+from gui.pose import resolve_xyz_pose  # noqa: E402
+from gui.view import (  # noqa: E402
     ensure_view_limits as _ensure_view_limits_state,
     fit_view as _fit_view_state,
     grid_span as _grid_span_state,
     on_mouse_wheel as _on_mouse_wheel_event,
     zoom_by as _zoom_by,
 )
-from state_utils import pose_from_angles, state_to_angles  # noqa: E402
+from core.state_utils import pose_from_angles, state_to_angles  # noqa: E402
 
 DEFAULT_STATE = brain.DEFAULT_STATE
 HELP_TEXT = brain.HELP_TEXT
@@ -1369,3 +1369,7 @@ def main(config: ra.RobotConfig = CONFIG) -> None:
 
 if __name__ == "__main__":
     main()
+
+
+
+
