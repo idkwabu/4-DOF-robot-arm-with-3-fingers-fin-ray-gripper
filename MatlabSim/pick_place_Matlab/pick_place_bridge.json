@@ -1,45 +1,45 @@
 {
   "protocol_version": 1,
-  "sequence_id": "d68bcf62ba5d4967a335bbd314e9fb4f",
-  "event_id": 1,
-  "event_type": "session_ready",
-  "timestamp_unix": 1797002916.2823641,
+  "sequence_id": "a6cc4fea9f0d40a2b7e2429e9d88b045",
+  "event_id": 7,
+  "event_type": "sequence_stopped",
+  "timestamp_unix": 1797020918.9190812,
   "waypoint": {
-    "index": 0,
-    "name": "Session ready",
-    "ball_phase": "pick"
+    "index": 4,
+    "name": "Lift",
+    "ball_phase": "gripper"
   },
-  "sequence_duration_s": 0.0,
+  "sequence_duration_s": 8.816,
   "pose_deg": {
-    "base": 90,
-    "joint1": 120,
-    "joint2": -105,
-    "joint3": -75,
-    "gripper_roll": 0,
-    "gripper": 0.5
+    "base": 178.33377235596953,
+    "joint1": 84.30042914691076,
+    "joint2": -85.60777709628978,
+    "joint3": -60.0,
+    "gripper_roll": -30.713375245783926,
+    "gripper": 0.34812209939589295
   },
   "scene": {
     "coordinate_frame": "gui_world_xyz_up",
     "units": "mm",
     "ball": {
-      "radius_mm": 30.813644428597947,
+      "radius_mm": 27.901901193465843,
       "spawn_center_mm": [
-        200.0,
-        0.0,
-        30.813644428597947
+        -570.5927129280763,
+        16.598176475971286,
+        27.901901193465843
       ],
       "center_mm": [
-        200.0,
-        0.0,
-        30.813644428597947
+        -531.627675379752,
+        15.464708496155794,
+        190.00000000000006
       ],
-      "phase": "pick"
+      "phase": "gripper"
     },
     "destination": {
       "ball_center_mm": [
-        400.0,
-        100.0,
-        70.81364442859794
+        434.05122193644013,
+        84.76823455898011,
+        67.90190119346585
       ],
       "zone_center_xy_mm": [
         400.0,

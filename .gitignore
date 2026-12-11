@@ -33,6 +33,9 @@ MatlabSim/dum_e_v2/dum_e_simscape_live.slx
 MatlabSim/dum_e_v2/dum_e_simscape_live_*.slx
 MatlabSim/dum_e_v3/dum_e_v3_generated.slx
 MatlabSim/dum_e_v3/dum_e_v3_live.slx
+dum_e_simscape_generated.slx
+dum_e_simscape_live.slx
+dum_e_simscape_live_*.slx
 
 # Editor and OS noise
 .vscode/
@@ -44,3 +47,7 @@ Thumbs.db
 *.bak
 *.orig
 *.rej
+
+# Unified sim bridge runtime file
+simulation_bridge.json
+

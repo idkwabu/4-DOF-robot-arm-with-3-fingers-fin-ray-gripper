@@ -48,6 +48,13 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any, Optional
 
+BASE_DIR = Path(__file__).resolve().parent
+
+# Ensure root packages/modules (core, mind, movements, pick_place_demo, etc.)
+# are importable when launched by MATLAB or from another working directory.
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
 from core.robot_contract import JOINT_LIMITS
 from gui.view_limits import (
     Limits,
@@ -57,7 +64,6 @@ from gui.view_limits import (
     span,
 )
 
-BASE_DIR = Path(__file__).resolve().parent
 MIND_DIR = BASE_DIR / "mind"
 MOVEMENTS_DIR = BASE_DIR / "movements"
 KEYBOARD_DIR = BASE_DIR / "keyboard_control"
@@ -175,6 +181,17 @@ def _write_json(path: Path, data: dict) -> None:
     """Write via a sibling temp file, then retry the Windows-safe replace."""
     brain._write_json(path, data)
 
+SIM_BRIDGE_FILE = BASE_DIR / "simulation_bridge.json"
+
+def publish_simulation_pose(pose: dict, *, source: str = "gui") -> None:
+    """Best-effort pose publish for MATLAB simulation; never breaks GUI/servo."""
+    try:
+        from core.simulation_bridge import publish_pose
+        publish_pose(pose, source=source, path=SIM_BRIDGE_FILE)
+    except Exception:
+        pass
+
+
 
 def load_state() -> dict:
     """The last pose Dum-E remembers, per joint."""
@@ -183,8 +200,10 @@ def load_state() -> dict:
 
 def ensure_state_file() -> dict:
     """Guarantee both state files exist, creating the default pose if needed."""
+    MIND_DIR.mkdir(parents=True, exist_ok=True)
     state = brain.ensure_state_file(STATE_FILE)
     _write_json(ROOT_STATE_FILE, state)
+    publish_simulation_pose(state, source="startup")
     return state
 
 
@@ -194,13 +213,16 @@ def save_state(command: dict) -> None:
     if action not in MOVE_ACTIONS and action != "home":
         return
     brain.save_state(command, STATE_FILE)
-    _write_json(ROOT_STATE_FILE, brain.load_state(STATE_FILE))
+    state = brain.load_state(STATE_FILE)
+    _write_json(ROOT_STATE_FILE, state)
+    publish_simulation_pose(state, source="command")
 
 
 def save_pose_state(pose: dict) -> None:
     """Persist a complete, validated pose produced by a GUI visualization mode."""
     state = brain.save_pose_state(pose, STATE_FILE)
     _write_json(ROOT_STATE_FILE, state)
+    publish_simulation_pose(state, source="gui")
 
 
 def absolute_command(command: dict) -> dict:
@@ -270,7 +292,6 @@ class DumEApp:
     pick_stop_btn: ttk.Button
     pick_clear_btn: ttk.Button
     pick_map_frame: ttk.LabelFrame
-    pick_mirror_var: tk.BooleanVar
     pick_j3_var: tk.StringVar
     pick_j3_combo: ttk.Combobox
     pick_controller: Any
@@ -484,7 +505,6 @@ class DumEApp:
 
         self.pick_frame = ttk.LabelFrame(tab, text="Ball pick & place",
                                          padding=(6, PANEL_TOP_PAD))
-        self.pick_mirror_var = tk.BooleanVar(value=False)
         ttk.Label(
             self.pick_frame,
             text=(
@@ -514,16 +534,10 @@ class DumEApp:
             ),
         )
         mode_row.pack(anchor="w", pady=(4, 0))
-        ttk.Checkbutton(
-            self.pick_frame,
-            text="Mirror to servo (moves hardware)",
-            variable=self.pick_mirror_var,
-        ).pack(anchor="w", pady=(4, 0))
         ttk.Label(
             self.pick_frame,
-            text=("Off: only mind/robot_state.json is written.  "
-                  "On: root robot_state.json is written too."),
-            foreground="#8a2b2b", font=UI_FONT, wraplength=760,
+            text="Publishes simulation_bridge.json for MATLAB sim; robot_state.json remains for servo mirroring.",
+            font=UI_FONT, wraplength=760,
         ).pack(anchor="w")
 
         # -- button rows, one per mode
@@ -642,13 +656,14 @@ class DumEApp:
             stop_btn=self.pick_stop_btn,
             clear_btn=self.pick_clear_btn,
             status=self.cmd_status,
-            mirror_var=self.pick_mirror_var,
+            mirror_var=None,
             draw_pose=draw_pick_pose,
             on_state_write=refresh_pick_state,
             home_angles=getattr(self, "_angles", None) or pick_gui.HOME_ANGLES,
             joint3_mode=self.pick_j3_var.get(),
             on_reach_change=self._redraw_pick_reach,
         )
+        self.pick_controller.publish_session_ready()
 
         pose_frame = ttk.LabelFrame(side, text="Remembered pose", padding=6)
         self.pose_frame = pose_frame
@@ -886,6 +901,8 @@ class DumEApp:
         self.keyboard.last_written = dict(pose)
         self.keyboard.clear_edges()
         self.keyboard_held.clear()
+        self._keyboard_last_publish = 0.0
+        self._keyboard_needs_flush = False
         self._refresh_keyboard_status()
 
     def _toggle_keyboard(self) -> None:
@@ -924,6 +941,7 @@ class DumEApp:
             _cancel_after(root, job)
             self.keyboard_job = None
         self.keyboard_running = False
+        self._flush_keyboard_pose()
         held = getattr(self, "keyboard_held", None)
         if held is not None:
             _clear_keys(held, controller)
@@ -946,21 +964,50 @@ class DumEApp:
             self.keyboard_settings.poll, self._keyboard_tick,
         )
 
+    def _flush_keyboard_pose(self, *, force_publish: bool = False) -> None:
+        controller = getattr(self, "keyboard", None)
+        if controller is None:
+            return
+        changed = (
+            controller.last_written is None
+            or kc.pose_changed(controller.pose, controller.last_written)
+        )
+        if not changed and not force_publish:
+            self._keyboard_needs_flush = False
+            return
+        if self.keyboard_settings.dry_run:
+            # Dry-run: keep GUI motion only; do not write state/bridge.
+            self._keyboard_needs_flush = False
+            return
+        message, failed = _pose_write_status(controller, self.keyboard_settings)
+        if failed:
+            self._keyboard_needs_flush = False
+            self._stop_keyboard(message or "Write failed", show_error=True)
+            return
+        publish_simulation_pose(
+            controller.last_written or controller.pose,
+            source="keyboard",
+        )
+        self._keyboard_last_publish = time.perf_counter()
+        self._keyboard_needs_flush = False
+
     def _keyboard_tick(self) -> None:
         self.keyboard_job = None
         if not self.keyboard_running or self.viz_mode.get() != "keyboard":
             return
         dt, self.keyboard_last_tick = _tick_delta(self.keyboard_last_tick)
+        before = dict(self.keyboard.pose)
         if not self.keyboard.tick(dt):
+            self._flush_keyboard_pose()
             self._stop_keyboard("Stopped by keyboard. Last written pose kept.")
             return
-        message, failed = _pose_write_status(
-            self.keyboard, self.keyboard_settings
-        )
-        if failed:
-            self._stop_keyboard(message or "Write failed", show_error=True)
-            return
-        self._refresh_keyboard_pose()
+        moved = kc.pose_changed(before, self.keyboard.pose)
+        if moved:
+            self._refresh_keyboard_pose()
+            self._keyboard_needs_flush = True
+        now = time.perf_counter()
+        if self._keyboard_needs_flush and (now - getattr(self, "_keyboard_last_publish", 0.0)) >= 0.10:
+            self._flush_keyboard_pose()
         self._refresh_keyboard_status()
         self._schedule_keyboard()
 
@@ -1369,7 +1416,3 @@ def main(config: ra.RobotConfig = CONFIG) -> None:
 
 if __name__ == "__main__":
     main()
-
-
-
-

@@ -13,9 +13,10 @@ The physical chain is::
     base -> fixed vertical L0 -> joint1 -> L1 -> joint2 -> L2 -> joint3
          -> L3 -> gripper_mount -> fingers
 
-L0 is a fixed 150 mm vertical link. The base yaw rotates the radial-Z arm
-around +Z but cannot tilt L0. joint1 tilts L1, joint2 tilts L2 relative
-to L1, and joint3 tilts L3 relative to L2.
+The local CAD match places the shoulder 150 mm above the base-link origin:
+the 50 mm base-yaw offset plus the 100 mm L0 segment. The base yaw rotates
+the radial-Z arm around +Z but cannot tilt L0. joint1 tilts L1, joint2 tilts
+L2 relative to L1, and joint3 tilts L3 relative to L2.
 The grip point is the on-axis centroid of the three fingertips, so forward
 and inverse kinematics target the object centre.
 The fifth joint, joint4 (formerly gripper_roll), rotates the finger layout
@@ -34,7 +35,9 @@ world origin. Joint limits are checked separately from geometric reachability.
 from __future__ import annotations
 
 import math
+import struct
 import sys
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Sequence, Tuple, cast
@@ -55,11 +58,14 @@ from gui.view_limits import (
 # 2. ROBOT CONFIGURATION  (the single place robot dimensions live)
 # =====================================================================
 
-# Link lengths in millimetres.
+# Root/base origin to shoulder height in millimetres, including the CAD yaw offset.
 L0: float = 150.0
 L1: float = 400.0
 L2: float = 300.0
-L3: float = 312.31459
+# Local CAD offsets: wrist pitch -> roll joint -> finger pivot plane.
+L3_PITCH_TO_ROLL_MM: float = 150.491214
+L3_ROLL_TO_FINGER_BASE_MM: float = 161.823376
+L3: float = L3_PITCH_TO_ROLL_MM + L3_ROLL_TO_FINGER_BASE_MM
 
 # Legacy/home wrist value; live FK/IK use the commandable joint3 angle.
 WRIST_STEM_ANGLE: float = -60.0
@@ -73,7 +79,9 @@ STEM_DOWN_ANGLE_DEG: float = -90.0
 
 # Simulated 3-finger gripper (kinematic end-effector, visual + reachable).
 GRIPPER_FINGERS: int = 3        # number of fingers (3 = tripod, 120 deg apart)
-FINGER_LENGTH: float = 91.974866  # Lf: arc length of one rigid finger [mm]
+# Analytical finger approximation for the FK/IK reach model; the Tk view uses
+# the actual local CAD STL meshes.
+FINGER_LENGTH: float = 91.974866  # centreline arc length [mm]
 FINGER_OPENING_DEG: float = 30.0  # how far the whole finger swings off the tool axis [deg]
 # A finger is one RIGID curved bar (a talon), not a straight segment and not a
 # hinged chain: its curvature never changes, and the gripper value only swings
@@ -307,13 +315,29 @@ def _grip_parameters(config: RobotConfig, opening: float | None = None) -> Tuple
 
 FINGER_PATH_SAMPLES: int = 12
 
-# Physical thickness of a finger.  Collision checks treat each finger as a
-# capsule of this radius around its centreline, not as a zero-width line.
+# Legacy analytic finger thickness; the local CAD configuration uses STL
+# surfaces for closure/contact calculations.
 FINGER_RADIUS_MM: float = 5.0
+# A small preload makes exact tangency visibly register as contact in the 3D view.
+# This is a CAD-surface penetration target (mm), not limited by finger radius.
+FINGER_CONTACT_OVERLAP_MM: float = 6.0
 
-# Visual solidity.  Links and fingers are drawn as capped, shaded tubes so the
-# arm reads as a physical object instead of see-through 2D lines.  The grid and
-# optional drop zone stay translucent because they are guides, not hardware.
+# The local CAD linkage is driven by a 0..59.3 degree servo input.  The
+# following samples were solved from dum_e_v2_mk16.urdf and
+# loop_constraints.json, and map that servo angle to the first finger pivot.
+CAD_GRIPPER_CLOSED_DEG: float = 59.3
+_CAD_SERVO_TO_FINGER_DEG = (
+    (0.0, 0.0), (2.0, 0.9296), (5.0, 2.3584), (10.0, 4.8162),
+    (15.0, 7.3468), (20.0, 9.9268), (25.0, 12.5351), (30.0, 15.1536),
+    (35.0, 17.7662), (40.0, 20.3588), (45.0, 22.9195), (50.0, 25.4379),
+    (55.0, 27.9054), (59.3, 29.9812),
+)
+_CAD_FINGER_SIGNS = (1.0, -1.0, -1.0)
+_CAD_FINGER1_AZIMUTH_DEG = -30.0
+
+# Visual solidity. Links are capped shaded tubes; the gripper uses its CAD STL
+# facets. The grid and optional drop zone stay translucent because they are
+# guides, not hardware.
 LINK_RADIUS_MM: float = 12.0
 LINK_TUBE_SIDES: int = 12
 FINGER_TUBE_SIDES: int = 12
@@ -324,6 +348,239 @@ _SOLID_PLACEHOLDER_VERTS = (
     ((0.0, 0.0, 0.0), (1e-6, 0.0, 0.0),
      (1e-6, 1e-6, 0.0), (0.0, 1e-6, 0.0)),
 )
+
+
+@dataclass(frozen=True)
+class _CadFingerMesh:
+    triangles_mm: np.ndarray
+    pivot_mm: np.ndarray
+    joint_rotation: np.ndarray
+    joint_axis: np.ndarray
+
+
+def _rpy_matrix(rpy: np.ndarray) -> np.ndarray:
+    roll, pitch, yaw = (float(value) for value in rpy)
+    cr, sr = math.cos(roll), math.sin(roll)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    return np.array(
+        (
+            (cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr),
+            (sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr),
+            (-sp, cp * sr, cp * cr),
+        ),
+        dtype=float,
+    )
+
+
+def _origin_xyz_rpy(element: ET.Element) -> tuple[np.ndarray, np.ndarray]:
+    origin = element.find("origin")
+    if origin is None:
+        return np.zeros(3), np.zeros(3)
+    xyz = np.fromstring(origin.get("xyz", "0 0 0"), sep=" ")
+    rpy = np.fromstring(origin.get("rpy", "0 0 0"), sep=" ")
+    return xyz, rpy
+
+
+def _load_cad_finger_meshes() -> tuple[_CadFingerMesh, ...]:
+    model_dir = Path(__file__).resolve().parent.parent
+    robot = ET.parse(model_dir / "dum_e_v2_mk16.urdf").getroot()
+    links = {element.get("name"): element for element in robot.findall("link")}
+    joints = {element.get("name"): element for element in robot.findall("joint")}
+    facet_dtype = np.dtype(
+        [
+            ("normal", "<f4", (3,)),
+            ("vertices", "<f4", (3, 3)),
+            ("attribute", "<u2"),
+        ]
+    )
+    meshes = []
+    for index in range(1, 4):
+        link = links[f"gripper_finger_{index}_1"]
+        joint = joints[f"gripper_finger_{index}_pivot_joint"]
+        mesh = link.find("visual/geometry/mesh")
+        if mesh is None:
+            raise ValueError(f"CAD finger {index} has no visual mesh.")
+        mesh_path = model_dir / mesh.get("filename", "")
+        data = mesh_path.read_bytes()
+        if len(data) < 84:
+            raise ValueError(f"CAD finger mesh is not a binary STL: {mesh_path}")
+        facet_count = struct.unpack_from("<I", data, 80)[0]
+        if len(data) != 84 + 50 * facet_count:
+            raise ValueError(f"CAD finger mesh has an invalid STL size: {mesh_path}")
+        facets = np.frombuffer(
+            data, dtype=facet_dtype, count=facet_count, offset=84
+        )
+        scale = np.fromstring(mesh.get("scale", "1 1 1"), sep=" ")
+        visual_xyz, visual_rpy = _origin_xyz_rpy(link.find("visual"))
+        joint_xyz, joint_rpy = _origin_xyz_rpy(joint)
+        axis = np.fromstring(joint.find("axis").get("xyz"), sep=" ")
+        axis /= np.linalg.norm(axis)
+        triangles = facets["vertices"].astype(float) * scale
+        triangles = (
+            triangles @ _rpy_matrix(visual_rpy).T + visual_xyz
+        ) * 1000.0
+        meshes.append(
+            _CadFingerMesh(
+                triangles_mm=triangles,
+                pivot_mm=joint_xyz * 1000.0,
+                joint_rotation=_rpy_matrix(joint_rpy),
+                joint_axis=axis,
+            )
+        )
+    return tuple(meshes)
+
+
+_CAD_FINGER_MESHES = _load_cad_finger_meshes()
+
+
+def _load_cad_link_triangles(link_name: str) -> np.ndarray:
+    """Load a link visual mesh as triangles in that link's local frame (mm)."""
+    model_dir = Path(__file__).resolve().parent.parent
+    robot = ET.parse(model_dir / "dum_e_v2_mk16.urdf").getroot()
+    links = {element.get("name"): element for element in robot.findall("link")}
+    link = links[link_name]
+    mesh = link.find("visual/geometry/mesh")
+    if mesh is None:
+        raise ValueError(f"CAD link {link_name} has no visual mesh.")
+    mesh_path = model_dir / mesh.get("filename", "")
+    data = mesh_path.read_bytes()
+    if len(data) < 84:
+        raise ValueError(f"CAD mesh is not a binary STL: {mesh_path}")
+    facet_count = struct.unpack_from("<I", data, 80)[0]
+    if len(data) != 84 + 50 * facet_count:
+        raise ValueError(f"CAD mesh has an invalid STL size: {mesh_path}")
+    facet_dtype = np.dtype(
+        [
+            ("normal", "<f4", (3,)),
+            ("vertices", "<f4", (3, 3)),
+            ("attribute", "<u2"),
+        ]
+    )
+    facets = np.frombuffer(data, dtype=facet_dtype, count=facet_count, offset=84)
+    scale = np.fromstring(mesh.get("scale", "1 1 1"), sep=" ")
+    visual_xyz, visual_rpy = _origin_xyz_rpy(link.find("visual"))
+    triangles = facets["vertices"].astype(float) * scale
+    triangles = (triangles @ _rpy_matrix(visual_rpy).T + visual_xyz) * 1000.0
+    return triangles
+
+
+def _cad_finger_pivot_angle(closure: float) -> float:
+    servo_deg = closure * CAD_GRIPPER_CLOSED_DEG
+    servo_samples = [sample[0] for sample in _CAD_SERVO_TO_FINGER_DEG]
+    pivot_samples = [sample[1] for sample in _CAD_SERVO_TO_FINGER_DEG]
+    return float(np.interp(servo_deg, servo_samples, pivot_samples))
+
+
+def _axis_rotation(axis: np.ndarray, angle_rad: float) -> np.ndarray:
+    x, y, z = (float(value) for value in axis)
+    cross = np.array(((0.0, -z, y), (z, 0.0, -x), (-y, x, 0.0)))
+    return np.eye(3) + math.sin(angle_rad) * cross + (
+        1.0 - math.cos(angle_rad)
+    ) * (cross @ cross)
+
+
+def _cad_finger_triangles_local(closure: float) -> tuple[np.ndarray, ...]:
+    if not 0.0 <= closure <= 1.0:
+        raise ValueError(f"gripper closure must be in [0, 1]; got {closure!r}.")
+    pivot_angle = math.radians(_cad_finger_pivot_angle(closure))
+    pivot_plane = np.array((0.0, L3_ROLL_TO_FINGER_BASE_MM, 0.0))
+    triangles = []
+    for index, mesh in enumerate(_CAD_FINGER_MESHES):
+        rotation = (
+            mesh.joint_rotation
+            @ _axis_rotation(
+                mesh.joint_axis, pivot_angle * _CAD_FINGER_SIGNS[index]
+            )
+        )
+        placed = mesh.triangles_mm @ rotation.T + mesh.pivot_mm
+        triangles.append(placed - pivot_plane)
+    return tuple(triangles)
+
+
+def _point_triangle_distance(
+    point: np.ndarray, triangles: np.ndarray
+) -> float:
+    """Shortest distance from a point to a triangle mesh, in millimetres."""
+    a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
+    ab, ac, ap = b - a, c - a, point - a
+    normal = np.cross(ab, ac)
+    normal_sq = np.einsum("ij,ij->i", normal, normal)
+    valid = normal_sq > 1e-12
+    projected = point - (
+        np.einsum("ij,ij->i", ap, normal)
+        / np.maximum(normal_sq, 1e-12)
+    )[:, None] * normal
+    v2 = projected - a
+    d00 = np.einsum("ij,ij->i", ab, ab)
+    d01 = np.einsum("ij,ij->i", ab, ac)
+    d11 = np.einsum("ij,ij->i", ac, ac)
+    d20 = np.einsum("ij,ij->i", v2, ab)
+    d21 = np.einsum("ij,ij->i", v2, ac)
+    denominator = d00 * d11 - d01 * d01
+    u = (d11 * d20 - d01 * d21) / np.maximum(denominator, 1e-12)
+    v = (d00 * d21 - d01 * d20) / np.maximum(denominator, 1e-12)
+    inside = valid & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0)
+    plane_distance = np.abs(
+        np.einsum("ij,ij->i", ap, normal)
+    ) / np.sqrt(np.maximum(normal_sq, 1e-12))
+
+    def segment_distance(start: np.ndarray, end: np.ndarray) -> np.ndarray:
+        direction = end - start
+        parameter = np.einsum(
+            "ij,ij->i", point - start, direction
+        ) / np.maximum(np.einsum("ij,ij->i", direction, direction), 1e-12)
+        closest = start + np.clip(parameter, 0.0, 1.0)[:, None] * direction
+        return np.linalg.norm(point - closest, axis=1)
+
+    edge_distance = np.minimum.reduce(
+        (
+            segment_distance(a, b),
+            segment_distance(b, c),
+            segment_distance(c, a),
+        )
+    )
+    return float(np.min(np.where(inside, plane_distance, edge_distance)))
+
+
+def _cad_gripper_clearance(closure: float, grip_depth: float) -> float:
+    centre = np.array((0.0, grip_depth, 0.0))
+    return min(
+        _point_triangle_distance(centre, triangles)
+        for triangles in _cad_finger_triangles_local(closure)
+    )
+
+
+def _gripper_frame_basis(gripper: FingerGripper, theta_base: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return (axis, u0, v0, basis) for the local CAD/gripper frame.
+
+    Basis columns map local l3_roll frame axes to world: local x -> -u0,
+    local y -> axis (tool/wrist axis), local z -> v0.
+    """
+    axis = np.asarray(gripper.axis, dtype=float)
+    u0 = np.asarray(_gripper_zero_roll_reference(theta_base, gripper.axis), dtype=float)
+    v0 = np.cross(axis, u0)
+    roll = math.radians(gripper.gripper_roll)
+    u0, v0 = (
+        u0 * math.cos(roll) + v0 * math.sin(roll),
+        v0 * math.cos(roll) - u0 * math.sin(roll),
+    )
+    basis = np.column_stack((-u0, axis, v0))
+    return axis, u0, v0, basis
+
+
+def _cad_finger_faces_world(
+    gripper: FingerGripper,
+    theta_base: float,
+    closure: float,
+) -> tuple[np.ndarray, ...]:
+    _, _, _, basis = _gripper_frame_basis(gripper, theta_base)
+    mount = np.asarray(gripper.gripper_mount.coords(), dtype=float)
+    return tuple(
+        triangles @ basis.T + mount
+        for triangles in _cad_finger_triangles_local(closure)
+    )
+
 
 
 def _finger_curl(config: RobotConfig) -> float:
@@ -450,11 +707,10 @@ def finger_clearance(
     closure: float,
     config: RobotConfig = DEFAULT_CONFIG,
 ) -> float:
-    """Shortest grip-point-to-finger-centreline distance for a closure value.
+    """Analytical centreline distance for a closure value.
 
-    The value depends only on the gripper geometry, so a local frame is enough.
-    A finger capsule touches a centred ball when this equals the ball radius
-    plus :data:`FINGER_RADIUS_MM`.
+    Used by custom, non-CAD configurations. The default local CAD setup uses
+    STL surface distance in :func:`closure_for_ball_radius`.
     """
     spread_rad, _, grip_depth, n_fingers = _gripper_pose_params(config, closure)
     mount = CartesianPoint(0.0, 0.0, 0.0)
@@ -474,21 +730,45 @@ def closure_for_ball_radius(
     ball_radius: float,
     finger_radius: float = FINGER_RADIUS_MM,
     config: RobotConfig = DEFAULT_CONFIG,
+    contact_overlap_mm: float = FINGER_CONTACT_OVERLAP_MM,
 ) -> float:
-    """Closure value that makes the fingers just touch a centred sphere."""
+    """Return the servo closure that first contacts a centred sphere."""
     radius = float(ball_radius)
     finger = float(finger_radius)
+    overlap = max(0.0, float(contact_overlap_mm))
     if radius <= 0.0:
         raise ValueError("ball_radius must be positive.")
     if finger < 0.0:
         raise ValueError("finger_radius cannot be negative.")
+    if config == DEFAULT_CONFIG:
+        # CAD path uses STL surface clearance; overlap is a penetration target.
+        target = radius - overlap
+        if _cad_gripper_clearance(0.0, _grip_depth(config)) <= target:
+            return 0.0
+        previous = 0.0
+        for sample in range(1, 101):
+            current = sample / 100.0
+            if _cad_gripper_clearance(current, _grip_depth(config)) <= target:
+                low, high = previous, current
+                for _ in range(30):
+                    middle = (low + high) / 2.0
+                    if _cad_gripper_clearance(
+                        middle, _grip_depth(config)
+                    ) > target:
+                        low = middle
+                    else:
+                        high = middle
+                return high
+            previous = current
+        return 1.0
+
     maximum_radius = finger_clearance(0.0, config) - finger
     if radius > maximum_radius + 1e-9:
         raise ValueError(
             f"Ball radius {radius:g} mm is too large for this gripper; "
             f"maximum is about {maximum_radius:.1f} mm."
         )
-    target = radius + finger
+    target = radius + max(0.0, finger - FINGER_CONTACT_OVERLAP_MM)
     low, high = 0.0, 1.0
     for _ in range(60):
         middle = (low + high) / 2.0
@@ -727,7 +1007,7 @@ def _absolute_world_roll(
     reference: Tuple[float, float, float],
     config: RobotConfig,
 ) -> float:
-    """Zero-relative roll that aligns one finger with ``reference`` in world XY."""
+    """Zero-relative roll that aligns CAD finger 1 with ``reference``."""
     theta = _to_rad(angles.theta_base)
     pose = _gripper_pose(
         theta, _to_rad(angles.joint1), _to_rad(angles.joint2),
@@ -754,14 +1034,14 @@ def _absolute_world_roll(
         sum(value * v0[i] for i, value in enumerate(projected)),
         sum(value * u0[i] for i, value in enumerate(projected)),
     ))
-    return _wrap_deg(angle)
+    return _wrap_deg(angle - _CAD_FINGER1_AZIMUTH_DEG)
 
 
 def _finger_zero_direction(
     angles: JointAngles,
     config: RobotConfig = DEFAULT_CONFIG,
 ) -> Tuple[float, float, float]:
-    """World direction of finger 0 for a pose, including its commanded roll."""
+    """World direction of CAD finger 1, including its commanded roll."""
     theta = _to_rad(angles.theta_base)
     pose = _gripper_pose(
         theta, _to_rad(angles.joint1), _to_rad(angles.joint2),
@@ -769,7 +1049,9 @@ def _finger_zero_direction(
     )
     u0 = _gripper_zero_roll_reference(theta, pose.axis)
     v0 = _cross3(pose.axis, u0)
-    roll = math.radians(angles.joint4)
+    roll = math.radians(
+        angles.joint4 + _CAD_FINGER1_AZIMUTH_DEG
+    )
     return cast(
         Tuple[float, float, float],
         tuple(u0[i] * math.cos(roll) + v0[i] * math.sin(roll)
@@ -787,8 +1069,8 @@ def world_aligned_roll(
 ) -> float:
     """Commanded ``gripper_roll`` that keeps a finger world-aligned.
 
-    The fixed world direction is finger 0 at ``home_angles`` when supplied, so
-    home keeps its saved roll.  The target pose's tool axis and zero-roll
+    The fixed world direction is CAD finger 1 at ``home_angles`` when supplied;
+    that keeps home at its saved roll. The target pose's tool axis and zero-roll
     finger frame then give ``gripper_fingers`` equivalent commands; the one
     closest to ``current_roll`` is chosen so interpolation takes the shortest
     path and does not spin the wrist unnecessarily.
@@ -860,7 +1142,7 @@ def _reach_bounds_with_joint3(config: RobotConfig, joint3: float, opening: float
 
 
 def _ik_rad(
-    x: float, y: float, z: float, joint2_up: bool, config: RobotConfig, 
+    x: float, y: float, z: float, joint2_up: bool, config: RobotConfig,
     joint3: float, opening: float | None = None, gripper_roll: float = 0.0
 ) -> JointAngles:
     """Inverse kinematics core; angles in RADIANS.  Raises ``ValueError``
@@ -1124,7 +1406,7 @@ def _inverse_kinematics_auto_joint3(
 ) -> JointAngles:
     """Search for a joint3 value on the requested elbow branch that makes the
     target reachable with all joints within limits.
-    
+
     Strategy:
     1. Try default joint3 (-60°) first
     2. Search through joint3 range in steps, preferring values closer to -60° (default)
@@ -1132,7 +1414,7 @@ def _inverse_kinematics_auto_joint3(
     """
     # Define search range for joint3
     j3_min, j3_max = config.joint_limits.get("joint3", (-120.0, 120.0))
-    
+
     # Order of joint3 values to try: prefer default (-60), then sweep outward
     candidates = [-60.0]
     step = 5.0
@@ -1140,7 +1422,7 @@ def _inverse_kinematics_auto_joint3(
     for offset in range(int(step), int(max_offset) + 1, int(step)):
         candidates.append(-60.0 + offset)
         candidates.append(-60.0 - offset)
-    
+
     # Clamp candidates to limits and remove duplicates
     seen = set()
     unique_candidates = []
@@ -1148,7 +1430,7 @@ def _inverse_kinematics_auto_joint3(
         if j3_min <= c <= j3_max and c not in seen:
             seen.add(c)
             unique_candidates.append(c)
-    
+
     for branch in (joint2_up, not joint2_up):
         for j3 in unique_candidates:
             # Check geometric reachability first (fast check).
@@ -1173,13 +1455,13 @@ def _inverse_kinematics_auto_joint3(
                 candidate.joint3, config, candidate.gripper_roll
             ):
                 return candidate
-    
+
     # If we got here, no valid joint3 found
     raise ValueError(f"No valid joint3 found in range [{j3_min:.1f}, {j3_max:.1f}] for target ({x:.1f}, {y:.1f}, {z:.1f})")
 
 
 def is_reachable(
-    x: float, y: float, z: float, config: RobotConfig = DEFAULT_CONFIG, 
+    x: float, y: float, z: float, config: RobotConfig = DEFAULT_CONFIG,
     joint3: float = math.radians(-60.0), opening: float | None = None
 ) -> bool:
     """Geometric reachability of the grip-point target, independent of joint
@@ -1696,7 +1978,7 @@ class RobotView:
             gx, gy = np.meshgrid([cx - hx, cx + hx], [cy - hy, cy + hy])
             ax.plot_surface(
                 gx, gy, np.full_like(gx, surface),
-                color=colour, alpha=0.30, linewidth=0, shade=False,
+                color=colour, alpha=1.0, linewidth=0, shade=False,
                 label=str(getattr(zone, "name", "zone")),
             )
             corners = (
@@ -1731,6 +2013,15 @@ class RobotView:
         self._link_tube_verts = ()
         ax.add_collection3d(self._link_tubes)
 
+        # Lightweight wrist-to-gripper connector (visual only; cheap procedural sleeve).
+        self._wrist_sleeve = Poly3DCollection(
+            _SOLID_PLACEHOLDER_VERTS, facecolors="#8f8f8f", edgecolors="none",
+            linewidths=0, shade=True, alpha=1.0, zsort="average",
+        )
+        self._wrist_sleeve.set_visible(False)
+        self._wrist_sleeve_verts = ()
+        ax.add_collection3d(self._wrist_sleeve)
+
         # A real, world-sized sphere: a flat point marker did not scale with
         # the arm and made the ball look like a dot rather than an object.
         self._ball = Poly3DCollection(
@@ -1740,15 +2031,15 @@ class RobotView:
         self._ball.set_visible(False)
         ax.add_collection3d(self._ball)
 
-        # Fingers and palm are capped tubes, not zero-width lines: draw the same
-        # radius the collision checks use so a touch looks like a touch.
+        # Draw the local CAD STL fingers rather than the old circular-arc claw.
         self._finger_tubes = Poly3DCollection(
-            _SOLID_PLACEHOLDER_VERTS, facecolors="tab:cyan", edgecolors="none",
+            _SOLID_PLACEHOLDER_VERTS, facecolors="#b3b3b3", edgecolors="none",
             linewidths=0, shade=True, alpha=1.0, zsort="average",
         )
         self._finger_tubes.set_visible(False)
         self._finger_tube_verts = ()
         ax.add_collection3d(self._finger_tubes)
+
 
         # Numeric labels along the grid edges make the physical scale readable.
         self._tick_labels = {
@@ -1758,6 +2049,24 @@ class RobotView:
             ]
             for axis, colour in (("x", "r"), ("y", "g"), ("z", "b"))
         }
+
+        # 3D joint hubs (rendered as small shaded markers). Replaces flat dots.
+        self._joint_hubs = []
+        joint_specs = [
+            ("#d97706", 15.0),  # J1 shoulder
+            ("#d97706", 14.0),  # J2 elbow
+            ("#d97706", 13.0),  # J3 wrist pitch
+            ("#3b82f6", 12.0),  # wrist roll collar
+        ]
+        for colour, radius in joint_specs:
+            hub = Poly3DCollection(
+                _SOLID_PLACEHOLDER_VERTS, facecolors=colour, edgecolors="none",
+                linewidths=0, shade=True, alpha=1.0, zsort="average",
+            )
+            hub.set_alpha(1.0)
+            hub.set_visible(False)
+            ax.add_collection3d(hub)
+            self._joint_hubs.append((hub, float(radius)))
 
         self._grid = line(color="gray", linewidth=0.6, alpha=0.35)
         # Centreline overlays are hidden now that the solids occupy the same
@@ -1770,6 +2079,7 @@ class RobotView:
         self._finger_paths.set_visible(False)
         self._finger_tips = line(linestyle="None", marker="o", markersize=4,
                                  color="tab:cyan")
+        self._finger_tips.set_visible(False)
         self._palm = line(color="dimgray", linewidth=2)
         self._palm.set_visible(False)
         self._grip = line(linestyle="None", marker="o", markersize=3,
@@ -2000,7 +2310,14 @@ class RobotView:
             a_rad.theta_base, a_rad.joint1, a_rad.joint2, a_rad.joint3,
             self.cfg, opening, angles.gripper_roll,
         )
-        chain = [base, joint1_pos, joint2_pos, joint3, gripper_mount]
+        wrist_roll = CartesianPoint(
+            joint3.x + L3_PITCH_TO_ROLL_MM * gripper.axis[0],
+            joint3.y + L3_PITCH_TO_ROLL_MM * gripper.axis[1],
+            joint3.z + L3_PITCH_TO_ROLL_MM * gripper.axis[2],
+        )
+        chain = [
+            base, joint1_pos, joint2_pos, joint3, wrist_roll, gripper_mount,
+        ]
         link_verts = []
         for start, end in zip(chain, chain[1:]):
             link_verts.extend(
@@ -2013,40 +2330,51 @@ class RobotView:
         self._link_tubes.set_visible(bool(self._link_tube_verts))
         # Keep the invisible centreline artist in sync for older callers.
         self._chain.set_data_3d(*self._arrays(chain[1:]))
-        self._joints.set_data_3d(*self._arrays([joint1_pos, joint2_pos, joint3]))
+        self._joints.set_data_3d(
+            *self._arrays([joint1_pos, joint2_pos, joint3, wrist_roll])
+        )
+
+        # 3D joint hubs (pitch hubs + wrist-roll collar) for clearer mechanics.
+        joint_centers = [joint1_pos, joint2_pos, joint3, wrist_roll]
+        joint_axes = [
+            (-math.sin(a_rad.theta_base), math.cos(a_rad.theta_base), 0.0),  # J1 pitch axis
+            (-math.sin(a_rad.theta_base), math.cos(a_rad.theta_base), 0.0),  # J2
+            (-math.sin(a_rad.theta_base), math.cos(a_rad.theta_base), 0.0),  # J3
+            gripper.axis,  # wrist roll
+        ]
+        joint_lengths = [28.0, 26.0, 24.0, 20.0]
+        for (hub, radius), center, axis, length in zip(self._joint_hubs, joint_centers, joint_axes, joint_lengths):
+            verts = _tube_segment_verts(
+                CartesianPoint(center.x - axis[0] * length / 2.0, center.y - axis[1] * length / 2.0, center.z - axis[2] * length / 2.0),
+                CartesianPoint(center.x + axis[0] * length / 2.0, center.y + axis[1] * length / 2.0, center.z + axis[2] * length / 2.0),
+                radius,
+                14,
+            )
+            hub.set_verts(verts)
+            hub.set_visible(True)
         paths = gripper.finger_paths or tuple(
             (gripper_mount, tip) for tip in gripper.fingertips
         )
         self._finger_paths.set_data_3d(*self._joined_arrays(paths))
         self._finger_tips.set_data_3d(*self._arrays(gripper.fingertips))
-
-        bases = [path[0] for path in paths]
-        palm_groups: list[list[CartesianPoint]] = [
-            [gripper_mount, b] for b in bases
-        ]
-        if len(bases) >= 2:
-            palm_groups.append(bases + [bases[0]])
-
-        tube_verts = []
-        for path in paths:
-            for start, end in zip(path, path[1:]):
-                tube_verts.extend(
-                    _tube_segment_verts(
-                        start, end, FINGER_RADIUS_MM, FINGER_TUBE_SIDES
-                    )
-                )
-        for group in palm_groups:
-            for start, end in zip(group, group[1:]):
-                tube_verts.extend(
-                    _tube_segment_verts(
-                        start, end, PALM_RADIUS_MM, FINGER_TUBE_SIDES
-                    )
-                )
-        self._finger_tube_verts = tuple(tube_verts)
+        closure = self.cfg.gripper_opening if opening is None else opening
+        self._finger_tube_verts = tuple(
+            face
+            for finger_faces in _cad_finger_faces_world(
+                gripper, a_rad.theta_base, closure
+            )
+            for face in finger_faces
+        )
         self._finger_tubes.set_verts(self._finger_tube_verts)
         self._finger_tubes.set_visible(bool(self._finger_tube_verts))
 
-        self._palm.set_data_3d(*self._joined_arrays(palm_groups))
+        # Lightweight visual connector between wrist roll and gripper mount.
+        sleeve_start = wrist_roll
+        sleeve_end = gripper_mount
+        self._wrist_sleeve_verts = tuple(_tube_segment_verts(sleeve_start, sleeve_end, 20.0, 10))
+        self._wrist_sleeve.set_verts(self._wrist_sleeve_verts)
+        self._wrist_sleeve.set_visible(True)
+
         self._grip.set_data_3d(*self._arrays([gripper.grip_point]))
         if target is not None:
             self._target.set_data_3d(*self._arrays([gripper_mount, target]))
@@ -2572,4 +2900,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

@@ -1,13 +1,13 @@
 """Shared GUI pieces for the Dum-E ball pick-and-place demo.
 
 The pure sequencing lives in :mod:`movements.pick_place`.  This module owns the
-presentation details that used to be duplicated by the standalone demo: the 2D
-reachability map, the fixed 3D view decorations, config-aware IK/FK adapters,
-state writes, and the small controller that drives one ten-pose run.
+presentation details: 2D reachability map, fixed 3D view decorations, config-
+aware IK/FK adapters, state/bridge writes, and the controller that drives one
+ten-pose run.
 
-Both ``Dum-E.py`` (as a mode) and ``pick_place_demo/ball_pick_place_demo.py``
-(a thin launcher) build their own Tk widgets and hand them to
-:class:`PickPlaceController`.  Nothing here creates a top-level window.
+Both ``Dum-E.py`` and ``pick_place_demo/ball_pick_place_demo.py`` hand their own
+Tk widgets to :class:`PickPlaceController`.  Nothing here creates a top-level
+window.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import random
 import time
+import uuid
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
@@ -32,13 +33,19 @@ try:  # ``Dum-E.py`` puts mind/mind.py directly on sys.path.
 except ImportError:  # standalone launchers import the mind package instead.
     import mind as brain  # type: ignore
 
-
-# This module lives in pick_place_demo/, but state files belong to the project
-# root.  Derive the root from the package directory so every launcher writes the
-# same mind/robot_state.json and optional root mirror.
+# State files belong to the project root.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 STATE_FILE = PROJECT_ROOT / "mind" / "robot_state.json"
 ROOT_STATE_FILE = PROJECT_ROOT / "robot_state.json"
+
+try:
+    from core.simulation_bridge import BRIDGE_FILE as SIM_BRIDGE_FILE
+    from core.simulation_bridge import PROTOCOL_VERSION as SIM_PROTOCOL_VERSION
+    from core.simulation_bridge import publish_message as publish_sim_message
+except Exception:  # optional dependency for non-sim launch contexts
+    SIM_BRIDGE_FILE = PROJECT_ROOT / "simulation_bridge.json"
+    SIM_PROTOCOL_VERSION = 1
+    publish_sim_message = None
 
 HOME_STATE = brain.DEFAULT_STATE
 HOME_ANGLES = ra.JointAngles(
@@ -50,19 +57,11 @@ ZONES = (pp.DROP_ZONE,)  # Only the green drop tray is a drawn region.
 HOME_OPENING = pp.HOME_OPENING
 RANDOM_INSET_MM = 5.0
 
-# Use the same dense, eased interpolation as the main visualization.  The
-# controller paces these samples by wall clock, so extra samples improve
-# smoothness without changing the 16 ms tick cadence.
+# Match main visualization density/easing. Wall-clock pacing keeps animation
+# smooth; waypoint writes happen only on pose frames.
 PICK_PLACE_FRAMES_PER_MOVE = ra.VIZ_ANIM_FRAMES
-FAST_DWELL_FRAMES = 2
-# Keep the original 0.2 s settle time when mirroring to hardware.
-SERVO_DWELL_FRAMES = max(
-    1, round(pp.SERVO_DWELL_S * 1000.0 / ra.VIZ_ANIM_FRAME_MS)
-)
+DWELL_FRAMES = 2
 
-# The 2D map shows every XY point inside the arm's practical maximum reach.
-# Its inner radius uses the largest ball plus the collision margin, so any
-# point in the blue annulus stays safe for every random radius.
 PICK_INNER_RADIUS_MM = pp.PICK_PLANE.min_radius_for(
     pp.BALL_RADIUS_MAX_MM, pp.COLLISION_MARGIN_MM
 )
@@ -71,9 +70,6 @@ PICK_OUTER_RADIUS_DOWN_MM = pp.PICK_PLANE_DOWN.max_radius
 JOINT3_MODES = pp.JOINT3_MODES
 MAP_LIMIT_MM = 1200.0
 
-# Fixed, equal-mm limits keep the camera scale stable while the spawn point and
-# random drop point change.  The simulation frame is deliberately wider than
-# the reachable circle.
 VIEW_3D_LIMIT_MM = 1200.0
 SIM_FRAME_MM = 1100.0
 VIEW_3D_Z_MIN_MM = -150.0
@@ -93,20 +89,16 @@ DrawPose = Callable[[ra.JointAngles, float | None], None]
 
 
 def make_map_figure() -> tuple[Figure, Any]:
-    """A small top-down map figure, without attaching it to a Tk widget."""
     figure = Figure(figsize=(2.7, 2.7), dpi=100)
     return figure, figure.add_subplot(111)
 
 
 def new_map_canvas(figure: Figure, master: Any) -> Any:
-    """Create a Tk canvas for ``figure`` without packing it."""
     from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-
     return FigureCanvasTkAgg(figure, master=master)
 
 
 def normalize_joint3_mode(value: str) -> str:
-    """Accept only the two UI approach modes; numeric angles stay in IK."""
     mode = str(value).strip().lower()
     if mode not in JOINT3_MODES:
         raise ValueError(
@@ -116,14 +108,12 @@ def normalize_joint3_mode(value: str) -> str:
 
 
 def reach_radius_for(joint3_mode: str) -> float:
-    """Outer spawn radius for the selected approach mode."""
     return pp.pick_plane_for(joint3_mode).max_radius
 
 
 def is_reachable_spawn(
     x: float, y: float, pick_plane: pp.PickPlane | None = None
 ) -> bool:
-    """Whether a 2D map click is a valid ball spawn coordinate."""
     plane = pp.PICK_PLANE if pick_plane is None else pick_plane
     return plane.contains(
         float(x), float(y), pp.BALL_RADIUS_MAX_MM, pp.COLLISION_MARGIN_MM
@@ -136,7 +126,6 @@ def draw_reachability_map(
     *,
     outer_radius: float | None = None,
 ):
-    """Paint the top-down reachability map; return the selected-point artist."""
     outer = PICK_OUTER_RADIUS_MM if outer_radius is None else float(outer_radius)
     ax.clear()
     ax.add_patch(Circle(
@@ -160,7 +149,6 @@ def draw_reachability_map(
         facecolor=pp.DROP_ZONE.color, edgecolor=pp.DROP_ZONE.color,
         linewidth=1.5, alpha=0.30, zorder=3,
     ))
-
     for value in (k * GRID_STEP_MM for k in range(-4, 5)):
         ax.axvline(value, color="gray", linewidth=0.5, alpha=0.25, zorder=4)
         ax.axhline(value, color="gray", linewidth=0.5, alpha=0.25, zorder=4)
@@ -178,21 +166,14 @@ def draw_reachability_map(
     ax.set_xlim(-MAP_LIMIT_MM, MAP_LIMIT_MM)
     ax.set_ylim(-MAP_LIMIT_MM, MAP_LIMIT_MM)
     ax.set_aspect("equal", adjustable="box")
-    ticks = sorted({
-        -outer,
-        *(k * GRID_STEP_MM for k in range(-4, 5)),
-        outer,
-    })
+    ticks = sorted({-outer, *(k * GRID_STEP_MM for k in range(-4, 5)), outer})
     ax.set_xticks(ticks)
     ax.set_yticks(ticks)
     ax.set_xlabel("X (mm)")
     ax.set_ylabel("Y (mm)")
     ax.set_title("Reachable XY map")
-    ax.text(
-        0.0, outer + 25.0,
-        f"{outer:.0f} mm reachable limit",
-        ha="center", va="bottom", color="#1d4ed8", fontsize=7, zorder=7,
-    )
+    ax.text(0.0, outer + 25.0, f"{outer:.0f} mm reachable limit",
+            ha="center", va="bottom", color="#1d4ed8", fontsize=7, zorder=7)
     ax.annotate(
         f"{PICK_INNER_RADIUS_MM:.0f} mm clearance",
         xy=(PICK_INNER_RADIUS_MM, 0.0),
@@ -204,7 +185,6 @@ def draw_reachability_map(
 
 
 def draw_3d_reach_boundary(ax, *, outer_radius: float | None = None):
-    """Add a thin floor ring for the active approach mode's reach."""
     outer = PICK_OUTER_RADIUS_MM if outer_radius is None else float(outer_radius)
     angles = [index * 2.0 * math.pi / 128 for index in range(129)]
     line, = ax.plot(
@@ -214,16 +194,11 @@ def draw_3d_reach_boundary(ax, *, outer_radius: float | None = None):
         color="#2563eb", linewidth=1.2, linestyle="--", alpha=0.85,
         label=f"{outer:.0f} mm reach boundary",
     )
-    label = ax.text(
-        outer, 0.0, 0.0,
-        f"{outer:.0f} mm reach",
-        color="#1d4ed8", fontsize=8,
-    )
+    label = ax.text(outer, 0.0, 0.0, f"{outer:.0f} mm reach", color="#1d4ed8", fontsize=8)
     return line, label
 
 
 def draw_3d_simulation_frame(ax):
-    """Mark the wider simulation area; this is not a selectable reach zone."""
     extent = SIM_FRAME_MM
     line, = ax.plot(
         [-extent, extent, extent, -extent, -extent],
@@ -232,16 +207,11 @@ def draw_3d_simulation_frame(ax):
         color="#6b7280", linewidth=1.0, linestyle=":", alpha=0.55,
         label="simulation frame",
     )
-    label = ax.text(
-        0.0, -extent, 0.0,
-        f"view +/-{VIEW_3D_LIMIT_MM:.0f} mm",
-        color="#4b5563", fontsize=8,
-    )
+    label = ax.text(0.0, -extent, 0.0, f"view +/-{VIEW_3D_LIMIT_MM:.0f} mm", color="#4b5563", fontsize=8)
     return line, label
 
 
 def make_ik(config: ra.RobotConfig) -> pp.IK:
-    """Limit-aware IK bound to ``config`` for one GUI instance."""
     def solve(
         x: float, y: float, z: float,
         *,
@@ -255,25 +225,30 @@ def make_ik(config: ra.RobotConfig) -> pp.IK:
             config=config, joint2_up=joint2_up, joint3=joint3,
             opening=opening, gripper_roll=gripper_roll,
         )
-
     return solve
 
 
 def make_fk(config: ra.RobotConfig) -> pp.FK:
-    """Grip-point FK bound to ``config`` for one GUI instance."""
-    def grip_point(
-        angles: ra.JointAngles, opening: float | None
-    ) -> ra.CartesianPoint:
+    def grip_point(angles: ra.JointAngles, opening: float | None) -> ra.CartesianPoint:
         return ra.forward_kinematics(
             angles.theta_base, angles.joint1, angles.joint2, angles.joint3,
             config=config, opening=opening, gripper_roll=angles.joint4,
         )
-
     return grip_point
 
 
-def write_pose(pose: dict[str, float], mirror_to_servo: bool) -> dict:
-    """Persist a waypoint pose, optionally mirroring it for the servo bridge."""
+def publish_sim_event(message: dict[str, Any]) -> None:
+    if publish_sim_message is None:
+        return
+    try:
+        publish_sim_message(message, SIM_BRIDGE_FILE)
+    except Exception:
+        # Simulation bridge must never break GUI/servo control.
+        pass
+
+
+def write_pose_state(pose: dict[str, float], mirror_to_servo: bool) -> dict[str, float]:
+    """Persist waypoint pose for hardware mirroring (and GUI state)."""
     state = brain.save_pose_state(pose, STATE_FILE)
     if mirror_to_servo:
         brain._write_json(ROOT_STATE_FILE, state)
@@ -296,8 +271,8 @@ class PickPlaceController:
         stop_btn: Any,
         clear_btn: Any,
         status: Any,
-        mirror_var: Any,
         draw_pose: DrawPose,
+        mirror_var: Any = None,
         on_state_write: Callable[[dict[str, float]], None] | None = None,
         home_angles: ra.JointAngles | None = None,
         joint3_mode: str = "auto",
@@ -313,8 +288,8 @@ class PickPlaceController:
         self.stop_btn = stop_btn
         self.clear_btn = clear_btn
         self.status = status
-        self.mirror_var = mirror_var
         self.draw_pose = draw_pose
+        self.mirror_var = mirror_var
         self.on_state_write = on_state_write
         self.home_angles = HOME_ANGLES if home_angles is None else home_angles
         self.joint3_mode = normalize_joint3_mode(joint3_mode)
@@ -334,38 +309,121 @@ class PickPlaceController:
         self.spawn_xy: tuple[float, float] | None = None
         self.spawn_point: ra.CartesianPoint | None = None
         self.drop_point: ra.CartesianPoint | None = None
-        self.ball_radius = pp.BALL_RADIUS_MM
+        self._session_ball_radius = pp.random_ball_radius(self.rng)
+        self.ball_radius = self._session_ball_radius
+        self.bridge_sequence_id: str | None = None
+        self.bridge_event_id = 0
+        self.bridge_waypoint_index = 0
+        self.last_bridge_message: dict[str, Any] | None = None
 
     @property
     def reach_radius(self) -> float:
-        """Outer spawn radius for the selected J3 approach mode."""
         return self.pick_plane.max_radius
 
-    def _animation_timing(self) -> tuple[int, int]:
-        """Return ``(frames_per_move, dwell_frames)`` for the current run.
+    def _mirror_enabled(self) -> bool:
+        # Default to mirroring when no UI toggle is provided (root Dum-E.py).
+        return bool(self.mirror_var.get()) if self.mirror_var is not None else True
 
-        Mirrored runs keep the servo settle time; simulation-only runs use a
-        short dwell so each waypoint reads clearly and writes exactly once.
-        """
-        dwell = (
-            SERVO_DWELL_FRAMES
-            if bool(self.mirror_var.get())
-            else FAST_DWELL_FRAMES
-        )
-        return PICK_PLACE_FRAMES_PER_MOVE, dwell
+    def publish_session_ready(self) -> None:
+        """Publish startup pose/scene so sim_dume.m can start before first run."""
+        radius = float(self._session_ball_radius)
+        spawn_center = [200.0, 0.0, float(self.pick_plane.surface_z + radius)]
+        drop_center = [
+            float(pp.DROP_ZONE.center_x),
+            float(pp.DROP_ZONE.center_y),
+            float(pp.DROP_ZONE.surface_z + radius),
+        ]
+        self.bridge_sequence_id = uuid.uuid4().hex
+        self.bridge_event_id = 1
+        message = {
+            "protocol_version": SIM_PROTOCOL_VERSION,
+            "sequence_id": self.bridge_sequence_id,
+            "event_id": 1,
+            "event_type": "session_ready",
+            "timestamp_unix": time.time(),
+            "waypoint": {"index": 0, "name": "Session ready", "ball_phase": "pick"},
+            "sequence_duration_s": 0.0,
+            "pose_deg": dict(HOME_STATE),
+            "scene": {
+                "coordinate_frame": "gui_world_xyz_up",
+                "units": "mm",
+                "ball": {
+                    "radius_mm": radius,
+                    "spawn_center_mm": spawn_center,
+                    "center_mm": spawn_center,
+                    "phase": "pick",
+                },
+                "destination": {
+                    "ball_center_mm": drop_center,
+                    "zone_center_xy_mm": [float(pp.DROP_ZONE.center_x), float(pp.DROP_ZONE.center_y)],
+                    "surface_z_mm": float(pp.DROP_ZONE.surface_z),
+                    "size_mm": [float(2 * pp.DROP_ZONE.half_x), float(2 * pp.DROP_ZONE.half_y)],
+                    "rim_height_mm": float(pp.DROP_ZONE.rim_height),
+                },
+            },
+        }
+        publish_sim_event(message)
+        self.last_bridge_message = message
+
+    def _bridge_message(
+        self,
+        event_type: str,
+        pose: dict[str, float],
+        frame: pp.Frame,
+        waypoint: pp.Waypoint,
+    ) -> dict[str, Any]:
+        if self.bridge_sequence_id is None:
+            self.bridge_sequence_id = uuid.uuid4().hex
+        if self.spawn_point is None or self.drop_point is None:
+            raise RuntimeError("Pick/place scene is missing spawn or destination data.")
+        ball = frame.ball
+        spawn_center = self.spawn_point
+        drop_center = self.drop_point
+        # For bridge/scene, prefer physical ball centers (not seated grip targets).
+        if waypoint.ball_center is not None:
+            if waypoint.ball_phase == pp.BALL_AT_DROP:
+                drop_center = waypoint.ball_center
+            elif waypoint.ball_phase in (pp.BALL_AT_PICK, pp.BALL_ATTACHED):
+                spawn_center = waypoint.ball_center
+        return {
+            "protocol_version": SIM_PROTOCOL_VERSION,
+            "sequence_id": self.bridge_sequence_id,
+            "event_id": self.bridge_event_id + 1,
+            "event_type": event_type,
+            "timestamp_unix": time.time(),
+            "waypoint": {
+                "index": self.bridge_waypoint_index,
+                "name": waypoint.name,
+                "ball_phase": waypoint.ball_phase,
+            },
+            "sequence_duration_s": max(0, len(self.frames) - 1) * ra.VIZ_ANIM_FRAME_MS / 1000.0,
+            "pose_deg": dict(pose),
+            "scene": {
+                "coordinate_frame": "gui_world_xyz_up",
+                "units": "mm",
+                "ball": {
+                    "radius_mm": float(self.ball_radius),
+                    "spawn_center_mm": [float(spawn_center.x), float(spawn_center.y), float(spawn_center.z)],
+                    "center_mm": [float(ball.x), float(ball.y), float(ball.z)],
+                    "phase": waypoint.ball_phase,
+                },
+                "destination": {
+                    "ball_center_mm": [float(drop_center.x), float(drop_center.y), float(drop_center.z)],
+                    "zone_center_xy_mm": [float(pp.DROP_ZONE.center_x), float(pp.DROP_ZONE.center_y)],
+                    "surface_z_mm": float(pp.DROP_ZONE.surface_z),
+                    "size_mm": [float(2 * pp.DROP_ZONE.half_x), float(2 * pp.DROP_ZONE.half_y)],
+                    "rim_height_mm": float(pp.DROP_ZONE.rim_height),
+                },
+            },
+        }
 
     # -- presentation ---------------------------------------------------
     def draw_map(self) -> None:
-        draw_reachability_map(
-            self.map_ax, self.spawn_xy, outer_radius=self.reach_radius
-        )
+        draw_reachability_map(self.map_ax, self.spawn_xy, outer_radius=self.reach_radius)
         self.map_canvas.draw_idle()
 
     def draw_frame(self, frame: pp.Frame) -> None:
-        # draw_pick_place can rebuild the axes when zones change; do it first.
-        self.view.draw_pick_place(
-            zones=ZONES, ball=frame.ball, ball_radius=frame.ball_radius
-        )
+        self.view.draw_pick_place(zones=ZONES, ball=frame.ball, ball_radius=frame.ball_radius)
         self.draw_pose(frame.angles, frame.opening)
         self.canvas.draw_idle()
 
@@ -378,7 +436,7 @@ class PickPlaceController:
         ball_radius: float | None = None,
     ) -> bool:
         """Build and preview a sequence for one picked spawn/drop pair."""
-        radius = self.ball_radius if ball_radius is None else float(ball_radius)
+        radius = self._session_ball_radius if ball_radius is None else float(ball_radius)
         self.ball_radius = radius
         try:
             waypoints = pp.build_sequence(
@@ -393,17 +451,12 @@ class PickPlaceController:
 
         self.spawn_xy = (float(pick_xy[0]), float(pick_xy[1]))
         self.waypoints = waypoints
-        self.spawn_point = ra.CartesianPoint(
-            pick_xy[0], pick_xy[1], self.pick_plane.surface_z + radius
-        )
-        self.drop_point = ra.CartesianPoint(
-            drop_xy[0], drop_xy[1], pp.DROP_ZONE.surface_z + radius
-        )
-        frames_per_move, dwell_frames = self._animation_timing()
+        self.spawn_point = ra.CartesianPoint(pick_xy[0], pick_xy[1], self.pick_plane.surface_z + radius)
+        self.drop_point = ra.CartesianPoint(drop_xy[0], drop_xy[1], pp.DROP_ZONE.surface_z + radius)
         self.frames = pp.build_frames(
             waypoints, self.spawn_point, self.drop_point, self.fk,
-            frames_per_move=frames_per_move, dwell_frames=dwell_frames,
-            ball_radius=radius,
+            frames_per_move=PICK_PLACE_FRAMES_PER_MOVE, dwell_frames=DWELL_FRAMES,
+            ball_radius=radius, config=self.cfg,
         )
         self.frame_index = 0
         self.run_btn.configure(state="normal")
@@ -413,24 +466,21 @@ class PickPlaceController:
         self.status.set(
             f"Spawn ({pick_xy[0]:.1f}, {pick_xy[1]:.1f}) / "
             f"drop ({drop_xy[0]:.1f}, {drop_xy[1]:.1f}) mm, "
-            f"radius {radius:.1f} mm. "
-            f"{len(waypoints)} poses ready - press Run sequence."
+            f"radius {radius:.1f} mm. {len(waypoints)} poses ready - press Run sequence."
         )
         return True
 
     def preview_selected(self) -> bool:
-        """Reroll the random drop/radius while keeping the picked point."""
+        """Reroll the random drop while keeping the picked point and session radius."""
         if self.spawn_xy is None:
             return False
-        radius = pp.random_ball_radius(self.rng)
         drop_xy = pp.random_drop_point(
             pp.DROP_ZONE, rng=self.rng, inset=RANDOM_INSET_MM,
-            ball_radius=radius, collision_margin=pp.COLLISION_MARGIN_MM,
+            ball_radius=self._session_ball_radius, collision_margin=pp.COLLISION_MARGIN_MM,
         )
-        return self.prepare(self.spawn_xy, drop_xy, ball_radius=radius)
+        return self.prepare(self.spawn_xy, drop_xy, ball_radius=self._session_ball_radius)
 
     def set_joint3_mode(self, value: str) -> None:
-        """Switch between free-wrist ``auto`` and strict ``down`` approach."""
         mode = normalize_joint3_mode(value)
         if mode == self.joint3_mode:
             return
@@ -440,36 +490,26 @@ class PickPlaceController:
         self.pick_plane = pp.pick_plane_for(mode)
         if self.on_reach_change is not None:
             self.on_reach_change(mode, self.reach_radius)
-        if self.spawn_xy is not None and not is_reachable_spawn(
-            self.spawn_xy[0], self.spawn_xy[1], self.pick_plane
-        ):
+        if self.spawn_xy is not None and not is_reachable_spawn(self.spawn_xy[0], self.spawn_xy[1], self.pick_plane):
             self.reset()
             self.status.set(
-                f"J3 {mode} reaches to {self.reach_radius:.0f} mm; "
-                "pick a new point in the blue area."
+                f"J3 {mode} reaches to {self.reach_radius:.0f} mm; pick a new point in the blue area."
             )
             return
         if self.spawn_xy is not None and self.drop_point is not None:
-            self.prepare(
-                self.spawn_xy,
-                (self.drop_point.x, self.drop_point.y),
-                ball_radius=self.ball_radius,
-            )
+            self.prepare(self.spawn_xy, (self.drop_point.x, self.drop_point.y), ball_radius=self._session_ball_radius)
         else:
-            # on_reach_change may have cleared the 3D artists; rebuild Home.
             self.draw_pose(self.home_angles, HOME_OPENING)
             self.canvas.draw_idle()
             self.draw_map()
 
     def select_spawn_point(self, x: float, y: float) -> None:
-        """Place the ball at an exact map coordinate and preview only."""
         if self.running:
             return
         if not is_reachable_spawn(x, y, self.pick_plane):
             self.status.set(
                 "Pick inside the blue reachable area "
-                f"({PICK_INNER_RADIUS_MM:.0f}-{self.reach_radius:.0f} mm "
-                "from the origin)."
+                f"({PICK_INNER_RADIUS_MM:.0f}-{self.reach_radius:.0f} mm from the origin)."
             )
             return
         self.spawn_xy = (float(x), float(y))
@@ -479,13 +519,11 @@ class PickPlaceController:
     def on_map_click(self, event) -> None:
         if self.running:
             return
-        if (event.inaxes is not self.map_ax
-                or event.xdata is None or event.ydata is None):
+        if event.inaxes is not self.map_ax or event.xdata is None or event.ydata is None:
             return
         self.select_spawn_point(float(event.xdata), float(event.ydata))
 
     def reset(self) -> None:
-        """Remove the ball and disarm Run until a map point is picked."""
         if self.running:
             self.stop("Selection cleared.")
         self.spawn_xy = None
@@ -496,34 +534,75 @@ class PickPlaceController:
         self.frame_index = 0
         self.run_started_at = None
         self.run_tick = 0
-        self.ball_radius = pp.BALL_RADIUS_MM
+        self.ball_radius = self._session_ball_radius
         self.run_btn.configure(state="disabled")
         self.clear_btn.configure(state="disabled")
         self.status.set(DEFAULT_STATUS)
-        self.view.draw_pick_place(
-            zones=ZONES, ball=None, ball_radius=pp.BALL_RADIUS_MM
-        )
+        self.view.draw_pick_place(zones=ZONES, ball=None, ball_radius=self._session_ball_radius)
         self.draw_pose(self.home_angles, HOME_OPENING)
         self.canvas.draw_idle()
         self.draw_map()
+
 
     # -- sequence -------------------------------------------------------
     def run(self) -> None:
         if self.spawn_xy is None or not self.frames or self.running:
             return
-        # The picked coordinate persists.  Every run gets a fresh random drop
-        # point and ball radius, even if a preview was just shown.
+        # Keep spawn point + session radius; reroll drop for each run.
         if not self.preview_selected():
             return
         self.running = True
         self.frame_index = 0
         self.run_started_at = time.perf_counter()
         self.run_tick = 1
+        self.bridge_sequence_id = uuid.uuid4().hex
+        self.bridge_event_id = 0
+        self.bridge_waypoint_index = 0
+        self.last_bridge_message = None
         self.run_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
         self.clear_btn.configure(state="disabled")
         self.status.set("Running pick-and-place sequence...")
+        try:
+            first = self.frames[0]
+            if self.waypoints:
+                msg = self._bridge_message("sequence_started", self.waypoints[0].pose, first, self.waypoints[0])
+                publish_sim_event(msg)
+                self.bridge_event_id = msg["event_id"]
+                self.last_bridge_message = msg
+        except Exception:
+            pass
         self.tick()
+
+    def _publish_waypoint(self, frame: pp.Frame) -> None:
+        """Write hardware mirror (optional) and publish one sim waypoint event."""
+        if frame.pose is None or not self.waypoints:
+            return
+        wi = self.bridge_waypoint_index
+        if wi < 0 or wi >= len(self.waypoints):
+            return
+
+        # Hardware mirroring: only on waypoint pose frames (keeps animation smooth).
+        try:
+            state = write_pose_state(frame.pose, self._mirror_enabled())
+            if self.on_state_write is not None:
+                self.on_state_write(state)
+        except (ValueError, OSError, RuntimeError) as exc:
+            self.stop(f"State write failed: {exc}")
+            return
+
+        # Simulation bridge waypoint event (for sim_dume.m).
+        try:
+            msg = self._bridge_message("waypoint", frame.pose, frame, self.waypoints[wi])
+            publish_sim_event(msg)
+            self.bridge_event_id = msg["event_id"]
+            self.last_bridge_message = msg
+        except Exception as exc:
+            # Keep UI responsive but surface bridge errors.
+            self.stop(f"Bridge publish failed: {exc}")
+            return
+
+        self.bridge_waypoint_index = wi + 1
 
     def tick(self) -> None:
         if not self.running:
@@ -537,37 +616,27 @@ class PickPlaceController:
         now = time.perf_counter()
         duration_ms = (frame_count - 1) * ra.VIZ_ANIM_FRAME_MS
         elapsed_ms = max(0.0, (now - self.run_started_at) * 1000.0)
-        progress = (
-            min(1.0, elapsed_ms / duration_ms) if duration_ms > 0 else 1.0
-        )
+        progress = min(1.0, elapsed_ms / duration_ms) if duration_ms > 0 else 1.0
         index = min(int(progress * (frame_count - 1)), frame_count - 1)
 
         self.draw_frame(self.frames[index])
-        # Wall-clock pacing can skip displayed frames after a slow redraw. Walk
-        # every crossed frame so each waypoint still writes exactly once.
+
+        # Walk crossed frames so waypoint writes/publishes are never skipped.
         while self.frame_index <= index:
             frame = self.frames[self.frame_index]
-            if frame.pose is not None:
-                try:
-                    state = write_pose(frame.pose, bool(self.mirror_var.get()))
-                except (ValueError, OSError, RuntimeError) as exc:
-                    self.stop(f"State write failed: {exc}")
+            if frame.pose is not None and self.running:
+                self._publish_waypoint(frame)
+                if not self.running:
                     return
-                if self.on_state_write is not None:
-                    self.on_state_write(state)
             self.frame_index += 1
 
         if index >= frame_count - 1:
             self.finish("Sequence complete. Ball resting in the drop zone.")
             return
 
-        # Aim at the next absolute tick, not "N ms after this draw finished".
-        # A slow redraw therefore skips a frame instead of stretching the run.
+        # Aim at next absolute tick to avoid slowdown accumulation.
         self.run_tick = max(self.run_tick, index + 1)
-        next_at = (
-            self.run_started_at
-            + self.run_tick * ra.VIZ_ANIM_FRAME_MS / 1000.0
-        )
+        next_at = self.run_started_at + self.run_tick * ra.VIZ_ANIM_FRAME_MS / 1000.0
         delay_ms = max(0.0, (next_at - time.perf_counter()) * 1000.0)
         self.after_job = self.root.after(int(delay_ms), self.after_fired)
 
@@ -576,7 +645,22 @@ class PickPlaceController:
         self.tick()
 
     def end_run(self, message: str, *, cancel_after: bool = False) -> None:
-        """Shared teardown for completion, Stop, and state-write errors."""
+        """Shared teardown for completion, Stop, and write/publish errors."""
+        bridge_error = None
+        if self.running and self.last_bridge_message is not None and publish_sim_message is not None:
+            try:
+                terminal = dict(self.last_bridge_message)
+                self.bridge_event_id += 1
+                terminal.update(
+                    event_id=self.bridge_event_id,
+                    event_type=("sequence_completed" if message.startswith("Sequence complete") else "sequence_stopped"),
+                    timestamp_unix=time.time(),
+                )
+                publish_sim_event(terminal)
+                self.last_bridge_message = terminal
+            except Exception as exc:
+                bridge_error = exc
+
         self.running = False
         self.run_started_at = None
         self.run_tick = 0
@@ -590,6 +674,8 @@ class PickPlaceController:
         self.run_btn.configure(state=ready)
         self.stop_btn.configure(state="disabled")
         self.clear_btn.configure(state=ready)
+        if bridge_error is not None:
+            message = f"{message} (simulation bridge: {bridge_error})"
         self.status.set(message)
 
     def finish(self, message: str) -> None:
@@ -600,4 +686,3 @@ class PickPlaceController:
 
     def close(self) -> None:
         self.stop("Closed.")
-

@@ -105,6 +105,10 @@ class BallPickPlaceDemo:
             "button_press_event", self.controller.on_map_click
         )
         self.controller.reset()
+        try:
+            self.controller.publish_session_ready()
+        except Exception:
+            pass
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
     def _build_widgets(self) -> None:

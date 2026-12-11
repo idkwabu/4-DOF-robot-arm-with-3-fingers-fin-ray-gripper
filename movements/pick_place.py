@@ -47,13 +47,16 @@ HOME_OPENING = 0.5
 JOINT3_MODE: float | str = "auto"
 VERTICAL_JOINT3_MODE = "down"
 JOINT3_MODES: tuple[str, ...] = ("auto", "down")
-# A straight-down tool can only hover to ~534.95 mm at z=190 before joint3 hits
+# A straight-down tool can only hover to ~507.54 mm at z=190 before joint3 hits
 # -120 deg.  Farther picks hover at this inward radius, then descend diagonally
-# with the tool still vertical.  A 40 mm ball's grasp limit is ~636.95 mm.
+# with the tool still vertical.  The grasp itself reaches ~625.6 mm.
 DOWN_HOVER_RADIUS_MM = 500.0
 WORLD_ROLL_MODE = "world"
 JOINT2_UP = True
 SERVO_DWELL_S = 0.2
+# Extra reach along the tool axis so the ball center sits deeper in the palm
+# (closer to the mount) than the nominal grip point.
+GRIP_SEAT_DEPTH_MM = 6.0
 
 # Ball marker phases.  The ball is attached from Close through Open.
 BALL_AT_PICK = "pick"
@@ -72,7 +75,7 @@ class PickPlane:
     kind: str = "pick"
     surface_z: float = 0.0
     min_radius: float = 25.0
-    max_radius: float = 925.0
+    max_radius: float = 1060.0
 
     def min_radius_for(
         self,
@@ -159,15 +162,19 @@ class Zone:
         )
 
 
-# The 925 mm operating cap was checked at 15-degree azimuth increments for
-# both grippers and the supported ball-radius endpoints, including full paths.
-# It leaves room below theoretical reach for safe open-finger approach paths.
-PICK_PLANE = PickPlane(max_radius=925.0)
+# With joint3="auto" the free wrist reaches the full practical annulus.  1060 mm
+# is a small safety margin inside the ~1066 mm limit-valid circular reach with
+# joint2_up=True; it was checked over a full circle at grasp and hover heights
+# for every ball radius.  Smaller centres are reserved for the base platform.
+PICK_PLANE = PickPlane(max_radius=1060.0)
 
-# The strict down-mode annulus is capped at 550 mm so sampled diagonal approach
-# paths remain clear of the largest ball; farther picks hover at
-# DOWN_HOVER_RADIUS_MM and approach diagonally.
-PICK_PLANE_DOWN = PickPlane(max_radius=550.0)
+# Forcing joint3="down" is tighter than the free-wrist annulus but still reaches
+# almost the full L1+L2 span at grasp height.  The grasp limit for a 40 mm ball
+# is 625.60 mm; 625 mm is the largest round boundary that passes a full-circle
+# sweep for both grippers.  The shared-height hover is more restrictive
+# (507.54 mm), so far picks use DOWN_HOVER_RADIUS_MM and approach diagonally
+# with the tool still vertical.
+PICK_PLANE_DOWN = PickPlane(max_radius=625.0)
 
 
 def pick_plane_for(joint3: float | str) -> PickPlane:
@@ -200,6 +207,7 @@ class Waypoint:
     target: ra.CartesianPoint | None
     ball_phase: str
     dwell_s: float = SERVO_DWELL_S
+    ball_center: ra.CartesianPoint | None = None
 
 
 @dataclass(frozen=True)
@@ -269,7 +277,7 @@ def _down_hover_xy(
     """Move a far vertical-tool hover inward along the same azimuth.
 
     At the shared hover height a straight-down wrist stops being limit-valid
-    beyond about 534.95 mm.  The grasp is still solved at the exact target, so
+    beyond about 507.54 mm.  The grasp is still solved at the exact target, so
     the eased joint interpolation travels diagonally inward-to-outward while
     ``joint1 + joint2 + joint3`` stays at -90 degrees.
     """
@@ -346,7 +354,7 @@ def random_points(
 
 
 def pose_from_waypoint(waypoint: Waypoint) -> dict[str, float]:
-    """The six joint keys written to robot_state.json for a waypoint."""
+    """Return the six joint values used in a bridge waypoint."""
     return pose_from_angles(waypoint.angles, waypoint.opening)
 
 
@@ -357,6 +365,8 @@ def ball_position(
     angles: ra.JointAngles,
     opening: float,
     fk: FK,
+    seat_depth_mm: float = GRIP_SEAT_DEPTH_MM,
+    config: ra.RobotConfig = ra.DEFAULT_CONFIG,
 ) -> ra.CartesianPoint:
     """Where the ball marker sits for one frame."""
     if phase == BALL_AT_PICK:
@@ -364,7 +374,17 @@ def ball_position(
     if phase == BALL_AT_DROP:
         return drop_point
     if phase == BALL_ATTACHED:
-        return fk(angles, opening)
+        grip = ra.gripper_pose(
+            angles.theta_base, angles.joint1, angles.joint2, angles.joint3,
+            config, opening, angles.joint4,
+        )
+        ax = grip.axis
+        # Move ball toward the mount so it sits deeper in the palm.
+        return ra.CartesianPoint(
+            grip.grip_point.x - ax[0] * seat_depth_mm,
+            grip.grip_point.y - ax[1] * seat_depth_mm,
+            grip.grip_point.z - ax[2] * seat_depth_mm,
+        )
     raise ValueError(f"Unknown ball phase {phase!r}.")
 
 
@@ -423,9 +443,18 @@ def build_sequence(
     )
 
     z_hover = hover_height(pick_zone, drop_zone, hover_clearance)
-    pick_grasp_z = pick_zone.surface_z + ball_radius
-    drop_grasp_z = drop_zone.surface_z + ball_radius
-    if z_hover <= max(pick_grasp_z, drop_grasp_z):
+    pick_ball_center = ra.CartesianPoint(spawn_x, spawn_y, pick_zone.surface_z + ball_radius)
+    drop_ball_center = ra.CartesianPoint(drop_x, drop_y, drop_zone.surface_z + ball_radius)
+
+    def seated_target(ball_center: ra.CartesianPoint, axis: tuple[float, float, float]) -> ra.CartesianPoint:
+        # Offset grip target along tool axis (toward fingertips) so the fixed
+        # ball center ends up deeper in the palm.
+        return ra.CartesianPoint(
+            ball_center.x + axis[0] * GRIP_SEAT_DEPTH_MM,
+            ball_center.y + axis[1] * GRIP_SEAT_DEPTH_MM,
+            ball_center.z + axis[2] * GRIP_SEAT_DEPTH_MM,
+        )
+    if z_hover <= max(pick_ball_center.z, drop_ball_center.z):
         raise ValueError(
             "Hover height does not clear both surfaces; increase hover_clearance."
         )
@@ -453,52 +482,86 @@ def build_sequence(
         return angles
 
     def resolve_zone(
-        x: float,
-        y: float,
-        grasp_z: float,
+        ball_center: ra.CartesianPoint,
         min_radius: float,
         current_roll: float,
-    ) -> tuple[ra.JointAngles, ra.JointAngles, ra.CartesianPoint, float]:
-        """Solve a hover/grasp pair, its roll command, and the hover target."""
+    ) -> tuple[ra.JointAngles, ra.JointAngles, ra.CartesianPoint, ra.CartesianPoint, float]:
+        """Solve a hover/grasp pair, grip target, hover target, and roll command.
+
+        The grip target is offset from the ball center along the tool axis so the
+        physical ball sits deeper in the palm (closer to the mount) at grasp.
+        """
+        x, y, grasp_z = ball_center.x, ball_center.y, ball_center.z
         mode: float | str = joint3
         hover_xy = (x, y)
         hover_angles: ra.JointAngles | None = None
         grasp_angles: ra.JointAngles | None = None
+        hover_ball = ra.CartesianPoint(hover_xy[0], hover_xy[1], z_hover)
+        grasp_ball = ball_center
 
         if joint3 == "auto":
             # A vertical wrist is the most intuitive approach.  Try it first
             # at both heights; the free-wrist fallback is only for points the
             # straight-down posture cannot reach (the outer annulus).
-            down_hover = solve(x, y, z_hover, VERTICAL_JOINT3_MODE, probe_roll)
-            down_grasp = solve(x, y, grasp_z, VERTICAL_JOINT3_MODE, probe_roll)
+            down_hover = solve(x, y, z_hover - GRIP_SEAT_DEPTH_MM, VERTICAL_JOINT3_MODE, probe_roll)
+            down_grasp = solve(x, y, grasp_z - GRIP_SEAT_DEPTH_MM, VERTICAL_JOINT3_MODE, probe_roll)
             if down_hover is not None and down_grasp is not None:
                 mode = VERTICAL_JOINT3_MODE
                 hover_angles, grasp_angles = down_hover, down_grasp
+                hover_ball = ra.CartesianPoint(x, y, z_hover)
+                grasp_ball = ball_center
+                hover_target = ra.CartesianPoint(hover_xy[0], hover_xy[1], z_hover - GRIP_SEAT_DEPTH_MM)
+                grasp_target = ra.CartesianPoint(x, y, grasp_z - GRIP_SEAT_DEPTH_MM)
 
         if hover_angles is None or grasp_angles is None:
             mode = joint3
-            grasp_angles = solve(x, y, grasp_z, mode, probe_roll)
-            if grasp_angles is None:
+            # Start from an unseated solve to discover the tool axis, then
+            # re-solve with the seated grip target.
+            grasp_seed = solve(x, y, grasp_z, mode, probe_roll)
+            if grasp_seed is None:
                 raise ValueError(
                     f"Target ({x:.1f}, {y:.1f}, {grasp_z:.1f}) mm is unreachable "
                     "by the configured IK."
                 )
+            grasp_axis = ra.gripper_pose(
+                grasp_seed.theta_base, grasp_seed.joint1, grasp_seed.joint2, grasp_seed.joint3,
+                config, opening_open, grasp_seed.joint4,
+            ).axis
+            grasp_target = seated_target(grasp_ball, grasp_axis)
+            grasp_angles = solve(grasp_target.x, grasp_target.y, grasp_target.z, mode, probe_roll)
+            if grasp_angles is None:
+                grasp_angles = grasp_seed
+                grasp_target = ra.CartesianPoint(x, y, grasp_z)
+
             if mode == "auto":
                 hover_xy = _tool_axis_hover_xy(
-                    grasp_angles, grasp_z, z_hover, min_radius, config
+                    grasp_angles, grasp_target.z, z_hover, min_radius, config
                 )
             elif mode == VERTICAL_JOINT3_MODE:
                 hover_xy = _down_hover_xy(x, y)
             else:
                 hover_xy = (x, y)
-            hover_angles = solve(
-                hover_xy[0], hover_xy[1], z_hover, mode, probe_roll
-            )
-            if hover_angles is None:
+            hover_ball = ra.CartesianPoint(hover_xy[0], hover_xy[1], z_hover)
+
+            hover_seed = solve(hover_xy[0], hover_xy[1], z_hover, mode, probe_roll)
+            if hover_seed is None:
                 raise ValueError(
                     f"Hover point ({hover_xy[0]:.1f}, {hover_xy[1]:.1f}, "
                     f"{z_hover:.1f}) mm is unreachable by the configured IK."
                 )
+            hover_axis = ra.gripper_pose(
+                hover_seed.theta_base, hover_seed.joint1, hover_seed.joint2, hover_seed.joint3,
+                config, opening_open, hover_seed.joint4,
+            ).axis
+            hover_target = seated_target(hover_ball, hover_axis)
+            hover_angles = solve(hover_target.x, hover_target.y, hover_target.z, mode, probe_roll)
+            if hover_angles is None:
+                hover_angles = hover_seed
+                hover_target = ra.CartesianPoint(hover_xy[0], hover_xy[1], z_hover)
+        else:
+            # Vertical-down: tool axis is world -Z, so seating is a simple Z shift.
+            hover_target = ra.CartesianPoint(hover_xy[0], hover_xy[1], z_hover - GRIP_SEAT_DEPTH_MM)
+            grasp_target = ra.CartesianPoint(x, y, grasp_z - GRIP_SEAT_DEPTH_MM)
 
         command = (
             ra.world_aligned_roll(
@@ -507,15 +570,15 @@ def build_sequence(
             )
             if world_roll else roll_command
         )
-        hover = solve(hover_xy[0], hover_xy[1], z_hover, mode, command)
-        grasp = solve(x, y, grasp_z, mode, command)
+        hover = solve(hover_target.x, hover_target.y, hover_target.z, mode, command)
+        grasp = solve(grasp_target.x, grasp_target.y, grasp_target.z, mode, command)
         if hover is None or grasp is None:
             raise ValueError(
                 f"Commanded roll {command:.1f} deg made a pose unreachable."
             )
         return (
             hover, grasp,
-            ra.CartesianPoint(hover_xy[0], hover_xy[1], z_hover),
+            hover_target, grasp_target,
             command,
         )
 
@@ -523,15 +586,13 @@ def build_sequence(
         pick_zone.min_radius_for(ball_radius, COLLISION_MARGIN_MM)
         if isinstance(pick_zone, PickPlane) else 0.0
     )
-    pick_hover, pick_grasp, pick_hover_pt, pick_roll = resolve_zone(
-        spawn_x, spawn_y, pick_grasp_z, pick_min_radius, home_angles.joint4,
+    pick_hover, pick_grasp, pick_hover_pt, pick_grasp_pt, pick_roll = resolve_zone(
+        pick_ball_center, pick_min_radius, home_angles.joint4,
     )
-    pick_grasp_pt = ra.CartesianPoint(spawn_x, spawn_y, pick_grasp_z)
 
-    drop_hover, drop_grasp, drop_hover_pt, _drop_roll = resolve_zone(
-        drop_x, drop_y, drop_grasp_z, 0.0, pick_roll,
+    drop_hover, drop_grasp, drop_hover_pt, drop_grasp_pt, _drop_roll = resolve_zone(
+        drop_ball_center, 0.0, pick_roll,
     )
-    drop_grasp_pt = ra.CartesianPoint(drop_x, drop_y, drop_grasp_z)
 
     def waypoint(
         name: str,
@@ -539,21 +600,22 @@ def build_sequence(
         opening: float,
         target: ra.CartesianPoint | None,
         phase: str,
+        ball_center: ra.CartesianPoint | None = None,
     ) -> Waypoint:
-        return Waypoint(name, angles, opening, target, phase, dwell_s)
+        return Waypoint(name, angles, opening, target, phase, dwell_s, ball_center)
 
     return (
-        waypoint("Home", home_angles, home_opening, None, BALL_AT_PICK),
-        waypoint("Hover-pick", pick_hover, opening_open, pick_hover_pt, BALL_AT_PICK),
-        waypoint("Descend", pick_grasp, opening_open, pick_grasp_pt, BALL_AT_PICK),
+        waypoint("Home", home_angles, home_opening, None, BALL_AT_PICK, pick_ball_center),
+        waypoint("Hover-pick", pick_hover, opening_open, pick_hover_pt, BALL_AT_PICK, pick_ball_center),
+        waypoint("Descend", pick_grasp, opening_open, pick_grasp_pt, BALL_AT_PICK, pick_ball_center),
         # Close/Open reuse the descend pose: only the tool setting changes.
-        waypoint("Close", pick_grasp, closed, pick_grasp_pt, BALL_ATTACHED),
-        waypoint("Lift", pick_hover, closed, pick_hover_pt, BALL_ATTACHED),
-        waypoint("Hover-drop", drop_hover, closed, drop_hover_pt, BALL_ATTACHED),
-        waypoint("Descend", drop_grasp, closed, drop_grasp_pt, BALL_ATTACHED),
-        waypoint("Open", drop_grasp, opening_open, drop_grasp_pt, BALL_AT_DROP),
-        waypoint("Lift", drop_hover, opening_open, drop_hover_pt, BALL_AT_DROP),
-        waypoint("Home", home_angles, home_opening, None, BALL_AT_DROP),
+        waypoint("Close", pick_grasp, closed, pick_grasp_pt, BALL_ATTACHED, pick_ball_center),
+        waypoint("Lift", pick_hover, closed, pick_hover_pt, BALL_ATTACHED, pick_ball_center),
+        waypoint("Hover-drop", drop_hover, closed, drop_hover_pt, BALL_ATTACHED, drop_ball_center),
+        waypoint("Descend", drop_grasp, closed, drop_grasp_pt, BALL_ATTACHED, drop_ball_center),
+        waypoint("Open", drop_grasp, opening_open, drop_grasp_pt, BALL_AT_DROP, drop_ball_center),
+        waypoint("Lift", drop_hover, opening_open, drop_hover_pt, BALL_AT_DROP, drop_ball_center),
+        waypoint("Home", home_angles, home_opening, None, BALL_AT_DROP, drop_ball_center),
     )
 
 
@@ -566,6 +628,7 @@ def build_frames(
     frames_per_move: int = ra.VIZ_ANIM_FRAMES,
     dwell_frames: int = 1,
     ball_radius: float = BALL_RADIUS_MM,
+    config: ra.RobotConfig = ra.DEFAULT_CONFIG,
 ) -> tuple[Frame, ...]:
     """Expand waypoints into eased frames with one state write per waypoint."""
     waypoints = tuple(waypoints)
@@ -578,8 +641,15 @@ def build_frames(
 
     def frame_for(wp: Waypoint, angles: ra.JointAngles, opening: float,
                   write: bool) -> Frame:
-        ball = ball_position(wp.ball_phase, spawn_point, drop_point,
-                             angles, opening, fk)
+        if wp.ball_phase == BALL_ATTACHED:
+            ball = ball_position(
+                wp.ball_phase, spawn_point, drop_point, angles, opening, fk,
+                config=config,
+            )
+        elif wp.ball_center is not None:
+            ball = wp.ball_center
+        else:
+            ball = ball_position(wp.ball_phase, spawn_point, drop_point, angles, opening, fk, config=config)
         return Frame(
             angles, opening, ball,
             pose_from_waypoint(wp) if write else None,
@@ -608,4 +678,3 @@ def build_frames(
         previous = wp
 
     return tuple(frames)
-
