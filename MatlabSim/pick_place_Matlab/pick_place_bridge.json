@@ -1,0 +1,56 @@
+{
+  "protocol_version": 1,
+  "sequence_id": "d68bcf62ba5d4967a335bbd314e9fb4f",
+  "event_id": 1,
+  "event_type": "session_ready",
+  "timestamp_unix": 1797002916.2823641,
+  "waypoint": {
+    "index": 0,
+    "name": "Session ready",
+    "ball_phase": "pick"
+  },
+  "sequence_duration_s": 0.0,
+  "pose_deg": {
+    "base": 90,
+    "joint1": 120,
+    "joint2": -105,
+    "joint3": -75,
+    "gripper_roll": 0,
+    "gripper": 0.5
+  },
+  "scene": {
+    "coordinate_frame": "gui_world_xyz_up",
+    "units": "mm",
+    "ball": {
+      "radius_mm": 30.813644428597947,
+      "spawn_center_mm": [
+        200.0,
+        0.0,
+        30.813644428597947
+      ],
+      "center_mm": [
+        200.0,
+        0.0,
+        30.813644428597947
+      ],
+      "phase": "pick"
+    },
+    "destination": {
+      "ball_center_mm": [
+        400.0,
+        100.0,
+        70.81364442859794
+      ],
+      "zone_center_xy_mm": [
+        400.0,
+        100.0
+      ],
+      "surface_z_mm": 40.0,
+      "size_mm": [
+        140.0,
+        120.0
+      ],
+      "rim_height_mm": 25.0
+    }
+  }
+}
