@@ -512,10 +512,10 @@ the stem vertical — see [below](#straight-down-wrist-joint3down)).
 
 ### Rendering
 
-Every Tkinter arm view shares `movements/robot_arm.py::RobotView`. The arm links,
-base platform, and gripper are opaque capped tubes with `alpha=1.0`, so they no
-longer look see-through. Only the guide grid and the optional drop-zone fill stay
-translucent because they are overlays, not hardware.
+Every Tkinter arm view shares `movements/robot_arm.py::RobotView`. All hardware
+and the optional drop-zone fill are fully opaque (`alpha=1.0`), so the arm no
+longer looks see-through. Only the guide grid stays translucent (`alpha=0.35`),
+and it is forced behind the solid parts so its lines never paint across them.
 
 ---
 

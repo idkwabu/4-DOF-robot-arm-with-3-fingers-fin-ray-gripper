@@ -861,7 +861,7 @@ formulas/artists). The drawing includes:
 - global X (red) / Y (green) / Z (blue) axes,
 - an optional thin dotted red connector from the wrist to the IK target when one is supplied.
 
-Hardware geometry is opaque; only the grid and optional zone overlay stay translucent.
+Hardware geometry and the optional zone overlay are opaque; only the guide grid stays translucent, and it renders behind the solid parts.
 
 Two entry points in the CLI:
 

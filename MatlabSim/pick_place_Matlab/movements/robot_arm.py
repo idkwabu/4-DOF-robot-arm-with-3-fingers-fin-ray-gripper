@@ -335,8 +335,8 @@ _CAD_FINGER_SIGNS = (1.0, -1.0, -1.0)
 _CAD_FINGER1_AZIMUTH_DEG = -30.0
 
 # Visual solidity. Links are capped shaded tubes; the gripper uses its CAD STL
-# facets. The grid and optional drop zone stay translucent because they are
-# guides, not hardware.
+# facets. Hardware and the drop zone are opaque; only the guide grid is
+# translucent because it is a guide, not hardware.
 LINK_RADIUS_MM: float = 12.0
 LINK_TUBE_SIDES: int = 12
 FINGER_TUBE_SIDES: int = 12
@@ -1934,7 +1934,7 @@ class RobotView:
             gx, gy = np.meshgrid([cx - hx, cx + hx], [cy - hy, cy + hy])
             ax.plot_surface(
                 gx, gy, np.full_like(gx, surface),
-                color=colour, alpha=0.30, linewidth=0, shade=False,
+                color=colour, alpha=1.0, linewidth=0, shade=False,
                 label=str(getattr(zone, "name", "zone")),
             )
             corners = (
@@ -1997,6 +1997,11 @@ class RobotView:
         }
 
         self._grid = line(color="gray", linewidth=0.6, alpha=0.35)
+        # Line3D artists are not depth-sorted against the solid
+        # Poly3DCollections, so at some camera angles a default-zorder grid
+        # paints its lines across the arm and makes it look see-through.
+        # Keep the guide grid behind every solid part instead.
+        self._grid.set_zorder(-1)
         # Centreline overlays are hidden now that the solids occupy the same
         # space.  Keep the artists so existing callers and tests still work.
         self._chain = line(color="k", linewidth=4)
@@ -2010,7 +2015,7 @@ class RobotView:
         self._finger_tips.set_visible(False)
         self._palm = line(color="dimgray", linewidth=2)
         self._palm.set_visible(False)
-        self._grip = line(linestyle="None", marker="o", markersize=3,
+        self._grip = line(linestyle="None", marker="o", markersize=1,
                           color="tab:red")
         self._target = line(color="tab:red", linestyle=":", linewidth=1)
         self._target.set_visible(False)

@@ -307,9 +307,9 @@ class RobotViewPickPlaceTests(unittest.TestCase):
         )
         plt.close(figure)
 
-    def test_guides_stay_translucent_while_hardware_is_opaque(self) -> None:
+    def test_only_the_grid_stays_translucent(self) -> None:
         axis = Mock()
-        ra.RobotView(axis, zones=(DROP_ZONE,))
+        view = ra.RobotView(axis, zones=(DROP_ZONE,))
 
         base_call = next(
             call for call in axis.plot_surface.call_args_list
@@ -320,10 +320,20 @@ class RobotViewPickPlaceTests(unittest.TestCase):
             if call.kwargs.get("label") == DROP_ZONE.name
         )
         self.assertEqual(base_call.kwargs["alpha"], 1.0)
-        self.assertEqual(zone_call.kwargs["alpha"], 0.30)
+        self.assertEqual(zone_call.kwargs["alpha"], 1.0)
+        # The grid must render behind every solid part, not through it.
+        view._grid.set_zorder.assert_called_once_with(-1)
+        # The guide grid keeps its original translucency...
         self.assertTrue(
             any(
                 call.kwargs.get("alpha") == 0.35
+                for call in axis.plot.call_args_list
+            )
+        )
+        # ...while every other line artist stays opaque.
+        self.assertTrue(
+            all(
+                call.kwargs.get("alpha", 1.0) in (0.35, 1.0)
                 for call in axis.plot.call_args_list
             )
         )

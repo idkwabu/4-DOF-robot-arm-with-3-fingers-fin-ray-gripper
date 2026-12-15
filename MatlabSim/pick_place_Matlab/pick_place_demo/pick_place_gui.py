@@ -132,7 +132,7 @@ def draw_reachability_map(
     ax.add_patch(Circle(
         (0.0, 0.0), outer,
         facecolor="#dbeafe", edgecolor="#2563eb", linewidth=1.5,
-        alpha=0.75, zorder=0,
+        alpha=1.0, zorder=0,
     ))
     ax.add_patch(Circle(
         (0.0, 0.0), PICK_INNER_RADIUS_MM,
@@ -148,7 +148,7 @@ def draw_reachability_map(
          pp.DROP_ZONE.center_y - pp.DROP_ZONE.half_y),
         2.0 * pp.DROP_ZONE.half_x, 2.0 * pp.DROP_ZONE.half_y,
         facecolor=pp.DROP_ZONE.color, edgecolor=pp.DROP_ZONE.color,
-        linewidth=1.5, alpha=0.30, zorder=3,
+        linewidth=1.5, alpha=1.0, zorder=3,
     ))
 
     for value in (k * GRID_STEP_MM for k in range(-4, 5)):
@@ -201,7 +201,7 @@ def draw_3d_reach_boundary(ax, *, outer_radius: float | None = None):
         [outer * math.cos(angle) for angle in angles],
         [outer * math.sin(angle) for angle in angles],
         [0.0] * len(angles),
-        color="#2563eb", linewidth=1.2, linestyle="--", alpha=0.85,
+        color="#2563eb", linewidth=1.2, linestyle="--", alpha=1.0,
         label=f"{outer:.0f} mm reach boundary",
     )
     label = ax.text(
@@ -219,7 +219,7 @@ def draw_3d_simulation_frame(ax):
         [-extent, extent, extent, -extent, -extent],
         [-extent, -extent, extent, extent, -extent],
         [0.0] * 5,
-        color="#6b7280", linewidth=1.0, linestyle=":", alpha=0.55,
+        color="#6b7280", linewidth=1.0, linestyle=":", alpha=1.0,
         label="simulation frame",
     )
     label = ax.text(
