@@ -378,11 +378,7 @@ def ensure_state_file(state_file: Path | None = None) -> dict:
     return state
 
 
-def save_pose_state(
-    pose: dict,
-    state_file: Path | None = None,
-    mirror_file: Path | None = None,
-) -> dict:
+def save_pose_state(pose: dict, state_file: Path | None = None) -> dict:
     """Persist a complete, validated pose produced by a GUI visualization."""
     state = {}
     for joint in ALL_JOINTS:
@@ -392,8 +388,6 @@ def save_pose_state(
         state[joint] = _number(cast(float, value))
     path = STATE_FILE if state_file is None else state_file
     _write_json(path, state)
-    if mirror_file is not None:
-        _write_json(mirror_file, state)
     return state
 
 

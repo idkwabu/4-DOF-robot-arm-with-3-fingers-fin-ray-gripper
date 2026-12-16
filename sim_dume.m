@@ -24,7 +24,7 @@ end
 function runFollower(startGui, stopTime, moveDuration, bridgeFile)
 if nargin < 1, startGui = true; end
 if nargin < 2, stopTime = 1e6; end
-if nargin < 3, moveDuration = 0.05; end % tracking horizon for continuous GUI stream
+if nargin < 3, moveDuration = 0.5; end
 if nargin < 4, bridgeFile = ''; end
 validateattributes(startGui, {'logical','numeric'}, {'scalar'});
 validateattributes(stopTime, {'numeric'}, {'scalar','real','positive','finite'});
@@ -130,10 +130,6 @@ sampleTime = block.DialogPrm(2).Data;
 if sampleTime <= 0 || block.DialogPrm(3).Data <= 0
     error('sim_dume:InvalidTiming', 'SampleTime and MoveDuration must be positive.');
 end
-% Faster poll keeps up with GUI streaming.
-if sampleTime > 0.02
-    sampleTime = 0.02;
-end
 if block.DialogPrm(6).Data < 20 || block.DialogPrm(6).Data > 40
     error('sim_dume:InvalidBallRadius', 'The session ball radius must be between 20 and 40 mm.');
 end
@@ -161,7 +157,7 @@ function configurePoseDworks(block)
 block.NumDworks = 2;
 for k = 1:2
     block.Dwork(k).Name = sprintf('poseState%d', k);
-    block.Dwork(k).Dimensions = 10*numTrackedCoordinates() + 2;
+    block.Dwork(k).Dimensions = 10*numTrackedCoordinates() + 1;
     block.Dwork(k).DatatypeID = 0;
     block.Dwork(k).Complexity = 'Real';
     block.Dwork(k).UsedAsDiscState = true;
@@ -169,11 +165,11 @@ end
 end
 
 function startPoseSource(block)
-[target, ~, ~] = readTargetPose(block);
-duration = min(block.DialogPrm(3).Data, 0.05);
+target = readTargetPose(block);
+duration = block.DialogPrm(3).Data;
 n = numTrackedCoordinates();
 state = struct('TargetPose', target, 'StartPose', target, ...
-    'StartVelocity', zeros(n,1), 'StartAcceleration', zeros(n,1), 'StartTime', 0, 'Duration', duration);
+    'StartVelocity', zeros(n,1), 'StartAcceleration', zeros(n,1), 'StartTime', 0);
 state = updateTrajectoryCoefficients(state, duration);
 packedState = packPoseState(state);
 block.Dwork(1).Data = packedState;
@@ -182,30 +178,21 @@ end
 
 function outputPose(block)
 sampleTime = block.DialogPrm(2).Data;
-defaultDuration = block.DialogPrm(3).Data;
+duration = block.DialogPrm(3).Data;
 state = unpackPoseState(block.Dwork(1).Data);
 simTime = block.CurrentTime;
-duration = state.Duration;
-if ~(isnumeric(duration) && isscalar(duration) && isfinite(duration) && duration > 0)
-    duration = min(defaultDuration, 0.05);
-end
 [position, velocity, acceleration] = evaluateTrajectory(state, simTime, duration);
 if simTime - state.StartTime >= duration
-    [target, attached, dt] = waitForTargetChange(block, state.TargetPose, sampleTime);
+    [target, attached] = waitForTargetChange(block, state.TargetPose, sampleTime);
 else
-    [target, attached, dt] = readTargetPose(block);
+    [target, attached] = readTargetPose(block);
 end
 if any(abs(target - state.TargetPose) > 1e-10)
-    duration = min(defaultDuration, dt);
-    if ~(isnumeric(duration) && isscalar(duration) && isfinite(duration) && duration > 0)
-        duration = 0.05;
-    end
     state.StartPose = position;
     state.StartVelocity = velocity;
     state.StartAcceleration = acceleration;
     state.TargetPose = target;
     state.StartTime = simTime;
-    state.Duration = duration;
     state = updateTrajectoryCoefficients(state, duration);
     [position, velocity, acceleration] = evaluateTrajectory(state, simTime, duration);
 end
@@ -225,23 +212,17 @@ end
 
 function packedState = packPoseState(state)
 n = numTrackedCoordinates();
-if ~isfield(state,'Duration'); state.Duration = 0.05; end
 packedState = [state.TargetPose(:); state.StartPose(:); state.StartVelocity(:); ...
     state.StartAcceleration(:); state.C0(:); state.C1(:); state.C2(:); state.C3(:); ...
-    state.C4(:); state.C5(:); state.StartTime; state.Duration];
-if numel(packedState) ~= 10*n + 2
+    state.C4(:); state.C5(:); state.StartTime];
+if numel(packedState) ~= 10*n + 1
     error('sim_dume:StatePacking', 'Unexpected packed pose state size.');
 end
 end
 
 function state = unpackPoseState(packedState)
 packedState = packedState(:);
-n = numTrackedCoordinates();
-if numel(packedState) == 10*n + 1
-    duration = 0.05;
-else
-    duration = packedState(10*n + 2);
-end
+n = (numel(packedState) - 1)/10;
 state.TargetPose = packedState(1:n);
 state.StartPose = packedState(n + (1:n));
 state.StartVelocity = packedState(2*n + (1:n));
@@ -253,20 +234,19 @@ state.C3 = packedState(7*n + (1:n));
 state.C4 = packedState(8*n + (1:n));
 state.C5 = packedState(9*n + (1:n));
 state.StartTime = packedState(10*n + 1);
-state.Duration = duration;
 end
 
-function [target, attached, dt] = waitForTargetChange(block, currentTarget, sampleTime)
+function [target, attached] = waitForTargetChange(block, currentTarget, sampleTime)
 while true
-    [target, attached, dt] = readTargetPose(block);
+    [target, attached] = readTargetPose(block);
     if any(abs(target - currentTarget) > 1e-10)
         return;
     end
-    pause(min(sampleTime, 0.02));
+    pause(sampleTime);
 end
 end
 
-function [target, attached, dt] = readTargetPose(block)
+function [target, attached] = readTargetPose(block)
 stateFile = block.DialogPrm(1).Data;
 openDeg = block.DialogPrm(4).Data;
 closedDeg = block.DialogPrm(5).Data;
@@ -274,17 +254,6 @@ expectedRadiusMm = block.DialogPrm(6).Data;
 % Radius is locked to the Simscape model geometry; always force it.
 [target, message] = readDumePose(stateFile, openDeg, closedDeg, expectedRadiusMm);
 attached = isBallAttached(message);
-dt = 0.05;
-if isfield(message, 'timestamp_unix') && isnumeric(message.timestamp_unix) && isscalar(message.timestamp_unix)
-    ts = double(message.timestamp_unix);
-    persistent lastTs
-    if isempty(lastTs) || ts <= lastTs
-        dt = 0.05;
-    else
-        dt = min(0.10, max(0.02, ts - lastTs));
-    end
-    lastTs = ts;
-end
 end
 
 function attached = isBallAttached(message)
@@ -354,7 +323,7 @@ set_param(model, 'SimulationCommand', 'update');
 
 stateFileExpr = [char(39) strrep(stateFile, char(39), [char(39) char(39)]) char(39)];
 parameters = sprintf('%s, %.16g, %.16g, %.16g, %.16g, %.16g', ...
-    stateFileExpr, 0.02, min(moveDuration, 0.05), gripperOpenDeg, gripperClosedDeg, initialBallRadiusMm);
+    stateFileExpr, 0.02, moveDuration, gripperOpenDeg, gripperClosedDeg, initialBallRadiusMm);
 add_block('simulink/User-Defined Functions/Level-2 MATLAB S-Function', ...
     [model '/DumeLivePoseSource'], 'FunctionName', 'sim_dume', 'Parameters', parameters, 'Position', [700 80 850 150]);
 add_block('simulink/Signal Routing/Demux', [model '/DumeSplitPosition'], 'Outputs', num2str(numTrackedCoordinates()), 'Position', [890 75 895 260]);
@@ -424,32 +393,12 @@ if nargin < 4
     forcedBallRadiusMm = [];
 end
 message = readBridgeMessage(stateFile);
-persistent lastGoodMessage
-if isempty(lastGoodMessage)
-    lastGoodMessage = message;
-end
-% Preserve last-known pick/place context for continuous pose-only samples.
-if (~isfield(message,'scene') || ~isstruct(message.scene) || ~isfield(message.scene,'ball')) && isfield(lastGoodMessage,'scene')
-    message.scene = lastGoodMessage.scene;
-end
-if (~isfield(message,'waypoint') || ~isstruct(message.waypoint) || ~isfield(message.waypoint,'ball_phase')) && isfield(lastGoodMessage,'waypoint')
-    message.waypoint = lastGoodMessage.waypoint;
-end
 [pose, message] = poseFromBridgeMessage(message, gripperOpenDeg, gripperClosedDeg, forcedBallRadiusMm);
-lastGoodMessage = message;
 end
 
 function [pose, message] = poseFromBridgeMessage(message, gripperOpenDeg, gripperClosedDeg, forcedBallRadiusMm)
 if nargin < 4
     forcedBallRadiusMm = [];
-end
-% Continuous pose samples may omit scene/waypoint; provide defaults and
-% preserve last-known context in the caller.
-if ~isfield(message, 'scene') || ~isstruct(message.scene) || ~isfield(message.scene, 'ball') || ~isstruct(message.scene.ball)
-    message.scene = struct('ball', struct('radius_mm', forcedBallRadiusMm, 'center_mm', [0 0 forcedBallRadiusMm], 'spawn_center_mm', [0 0 forcedBallRadiusMm], 'phase', 'pick'));
-end
-if ~isfield(message, 'waypoint') || ~isstruct(message.waypoint) || ~isfield(message.waypoint, 'ball_phase')
-    message.waypoint = struct('index', 0, 'name', 'Pose', 'ball_phase', 'pick');
 end
 if ~isempty(forcedBallRadiusMm) && isfield(message.scene, 'ball') && ...
         (~isfield(message.scene.ball, 'radius_explicit') || ~message.scene.ball.radius_explicit)
