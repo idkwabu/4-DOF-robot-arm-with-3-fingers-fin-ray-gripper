@@ -2,7 +2,7 @@
 
 `keyboard_control.py` turns a Windows keyboard into a continuous controller for the six
 values stored in `robot_state.json`. Holding a key jogs one joint; the existing
-`servo_controller.py`, GUIs, and Simscape followers consume the state exactly as they do
+`motor_controller.py`, GUIs, and Simscape followers consume the state exactly as they do
 for hand control and the natural-language brain.
 
 `keyboard_gui.py` opens a Tkinter simulator driven by the same controller. It embeds the
@@ -142,7 +142,7 @@ For slower, finer motion:
 
 - Do not run this at the same time as the hand controller or another writer to the same
   state file; the last writer wins.
-- Keep the MATLAB/Simscape follower or servo bridge running if you want to see the arm move;
+- Keep the MATLAB/Simscape follower or motor bridge running if you want to see the arm move;
   this controller only writes state, it does not talk to hardware directly.
 - If the state file is held open by an editor, writes retry briefly and then fail with a
   clear error. Close the editor and restart the controller.

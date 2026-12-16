@@ -12,7 +12,7 @@ the spawn XY but rolls a fresh drop point and ball radius, then animates the
 ten waypoints.  The **J3 mode** selector switches between `auto` (95–925 mm)
 and strict `down` (95–550 mm); the map and 3D reach ring follow that choice.
 Far down-mode picks hover inward at 500 mm and descend with a vertical tool.
-The explicit *Mirror to servo* checkbox is off by default.
+The explicit *Mirror to motors* checkbox is off by default.
 """
 
 from __future__ import annotations
@@ -174,14 +174,14 @@ class BallPickPlaceDemo:
         self.clear_btn.grid(row=5, column=0, sticky="ew", pady=(4, 0))
         ttk.Checkbutton(
             controls,
-            text="Mirror to servo (moves hardware)",
+            text="Mirror to motors (moves hardware)",
             variable=self.mirror_var,
         ).grid(row=6, column=0, sticky="w", pady=(10, 0))
         ttk.Label(
             controls,
             text=("Off: only mind/robot_state.json is written.\n"
                   "On: root robot_state.json is written too, so a running\n"
-                  "    servo_controller.py will drive the physical arm."),
+                  "    motor_controller.py will drive the physical arm."),
             foreground="#8a2b2b", wraplength=280, justify="left",
         ).grid(row=7, column=0, sticky="w", pady=(2, 10))
         ttk.Label(

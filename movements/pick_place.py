@@ -53,7 +53,7 @@ JOINT3_MODES: tuple[str, ...] = ("auto", "down")
 DOWN_HOVER_RADIUS_MM = 500.0
 WORLD_ROLL_MODE = "world"
 JOINT2_UP = True
-SERVO_DWELL_S = 0.2
+MOTOR_DWELL_S = 0.2
 # Extra reach along the tool axis so the ball center sits deeper in the palm
 # (closer to the mount) than the nominal grip point.
 GRIP_SEAT_DEPTH_MM = 6.0
@@ -206,7 +206,7 @@ class Waypoint:
     opening: float
     target: ra.CartesianPoint | None
     ball_phase: str
-    dwell_s: float = SERVO_DWELL_S
+    dwell_s: float = MOTOR_DWELL_S
     ball_center: ra.CartesianPoint | None = None
 
 
@@ -404,7 +404,7 @@ def build_sequence(
     roll: float | str = WORLD_ROLL_MODE,
     opening_open: float = GRIPPER_OPEN,
     opening_closed: float | None = None,
-    dwell_s: float = SERVO_DWELL_S,
+    dwell_s: float = MOTOR_DWELL_S,
     config: ra.RobotConfig = ra.DEFAULT_CONFIG,
 ) -> tuple[Waypoint, ...]:
     """Build the ten waypoints: pick phase, then place phase, then home.

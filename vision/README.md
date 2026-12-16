@@ -3,7 +3,7 @@
 `vision/hand_recognition.py` turns palm pose from a webcam into the six values stored in
 `robot_state.json`. It uses the MediaPipe Tasks hand landmarker, applies Cartesian inverse
 kinematics from `movements/robot_arm.py`, and writes smoothed poses at 20 Hz so the existing
-`servo_controller.py` can stream them to the Arduino.
+`motor_controller.py` can stream them to the ESP32.
 
 One hand controls the whole arm. If both hands are visible, the one with the highest
 MediaPipe confidence is used. If the active hand changes or is lost long enough, the
@@ -23,7 +23,7 @@ This is a **continuous controller**, not a gesture launcher. While the program i
 - `movements/robot_arm.py` solves inverse kinematics for the base, shoulder, and elbow;
 - smoothing and rate limits make the motion gradual;
 - the resulting six joint values are written to `robot_state.json` at 20 Hz, where
-  `servo_controller.py` can pick them up.
+  `motor_controller.py` can pick them up.
 
 You do not need to hold a pose still to issue a command. Moving your palm left/right,
 up/down, closer/farther, tilting it, rolling it, and pinching your thumb and index finger
@@ -144,8 +144,8 @@ From the repository root, in four commands:
 # 3. Live hand control: writes robot_state.json and mind/robot_state.json
 .venv\Scripts\python.exe vision/hand_recognition.py
 
-# 4. In a second terminal, stream the pose to the Arduino
-.venv\Scripts\python.exe servo_controller.py --port COM3 --poll 0.03
+# 4. In a second terminal, stream the pose to the ESP32
+.venv\Scripts\python.exe motor_controller.py --port COM3 --poll 0.03
 ```
 
 During calibration, hold one hand relaxed in front of the camera. During control, press `q`
@@ -158,7 +158,7 @@ state files; step 4 is required only when you want the physical arm to move.
 
 ### 1. Dry run (recommended first)
 
-Prints the six angles at 20 Hz without writing any state file or touching the servo bridge:
+Prints the six angles at 20 Hz without writing any state file or touching the motor bridge:
 
 ```powershell
 .venv\Scripts\python.exe vision/hand_recognition.py --dry-run
@@ -178,10 +178,10 @@ This writes atomically to both:
 - `robot_state.json` (repo root)
 - `mind/robot_state.json`
 
-`servo_controller.py` watches the root file, so start it in another terminal:
+`motor_controller.py` watches the root file, so start it in another terminal:
 
 ```powershell
-.venv\Scripts\python.exe servo_controller.py --port COM3 --poll 0.03
+.venv\Scripts\python.exe motor_controller.py --port COM3 --poll 0.03
 ```
 
 The `--poll 0.03` matters: the default `0.1` would miss most 50 ms pose updates and look
@@ -190,8 +190,8 @@ jerky.
 ### 3. Typical workflow
 
 1. Run the dry run and confirm the numbers respond in the direction you expect.
-2. Run live control **without** the Arduino connected and watch the state files change.
-3. Connect the Arduino, keep clear of the arm, and run `servo_controller.py` with a low
+2. Run live control **without** the ESP32 connected and watch the state files change.
+3. Connect the ESP32, keep clear of the arm, and run `motor_controller.py` with a low
    speed first.
 4. Increase gains only after you trust the mapping.
 
@@ -205,7 +205,7 @@ jerky.
 | Angle smoothing | EMA alpha | `0.25` |
 | Deadband | ignore changes below this size | `2.0` degrees; `0.01` for the normalized gripper |
 | Pose writes | `--poll` | `0.05` s = 20 Hz |
-| Servo file polling | `servo_controller.py --poll` | `0.03` s |
+| Motor file polling | `motor_controller.py --poll` | `0.03` s |
 | Hand-loss grace | `--hand-loss-grace` | `0.3` s |
 | Calibration | `--calibration-seconds` | `3.0` s |
 
@@ -359,7 +359,7 @@ the previous pose is returned unchanged.
 | `vision/README.md` | This document |
 | `movements/robot_arm.py` | Forward/inverse kinematics and joint-limit checks |
 | `robot_contract.py` | Shared joint limits |
-| `robot_state.json` | Root state file watched by `servo_controller.py` |
+| `robot_state.json` | Root state file watched by `motor_controller.py` |
 | `mind/robot_state.json` | Mirrored state used by the GUI and brain |
 
 ---
@@ -385,10 +385,10 @@ tests.
 
 1. Run `--dry-run` and confirm the printed joints move in the direction you expect.
 2. Clear the workspace around the arm and keep your hands away from its travel volume.
-3. Run live control with the Arduino disconnected and watch both state files change.
-4. Start `servo_controller.py` with a low speed and one hand clearly visible.
+3. Run live control with the ESP32 disconnected and watch both state files change.
+4. Start `motor_controller.py` with a low speed and one hand clearly visible.
 5. Keep the camera window focused so you can press `q` immediately.
-6. Be ready to stop `servo_controller.py` separately if the arm moves unexpectedly.
+6. Be ready to stop `motor_controller.py` separately if the arm moves unexpectedly.
 
 ### Limitations
 
@@ -420,6 +420,6 @@ tests.
 | Hand swapping causes frequent recalibration | Keep only one hand clearly in frame, or improve lighting so confidence is stable |
 | Gripper never fully closes | Lower `--pinch-closed-ratio` or recalibrate with your fingers open |
 | Gripper never reaches 1.0 | Recalibrate with fingers open wider than the neutral pinch |
-| Servo motion still jerky | Confirm `servo_controller.py --poll 0.03` is running |
+| Motor motion still jerky | Confirm `motor_controller.py --poll 0.03` is running |
 | `Could not update robot_state.json: file is locked` | Close the JSON file in any editor/GUI; the controller retries briefly before failing |
 | State files do not change | Check that `--dry-run` was not used and that the pose is actually different from the held value |

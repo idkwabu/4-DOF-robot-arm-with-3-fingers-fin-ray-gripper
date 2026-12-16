@@ -97,7 +97,7 @@ robot_command.json
 -------------------
 
 The language layer's command record. Hardware does not read this file: the
-servo watcher follows root `robot_state.json`. Every file holds the five joint
+motor watcher follows root `robot_state.json`. Every file holds the five joint
 angles plus the gripper closure as real numbers: there is no null and no dash. A joint
 the command did not mention carries the angle the arm is already holding, so
 the file is always the complete post-command pose. Nulls exist only inside

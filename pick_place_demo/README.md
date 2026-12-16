@@ -3,7 +3,7 @@
 This folder contains the shared ball pick-and-place **GUI, controller, tests, and
 calculation notes** for Dum-E. The pure sequencing/IK-independent logic lives in
 `movements/pick_place.py`; this folder adapts that logic to Tk, Matplotlib, state
-files, and the optional servo bridge.
+files, and the optional motor bridge.
 
 ## Scope
 
@@ -83,7 +83,7 @@ labels when a waypoint is written.
 
 - `STATE_FILE` is always `<project root>/mind/robot_state.json`.
 - `ROOT_STATE_FILE` is `<project root>/robot_state.json`; it is written **only**
-  when the *Mirror to servo* checkbox is on.
+  when the *Mirror to motors* checkbox is on.
 - `HOME_STATE` is `mind.DEFAULT_STATE`. Current home pose is
   `base=90`, `joint1=120`, `joint2=-105`, `joint3=-75`,
   `gripper_roll=0`, `gripper=0.5`.
@@ -111,7 +111,7 @@ labels when a waypoint is written.
 - `draw_3d_simulation_frame()` draws the wider dotted view frame.
 - `make_ik(config)` returns a limit-aware IK solver bound to one config.
 - `make_fk(config)` returns grip-point FK bound to one config.
-- `write_pose(pose, mirror_to_servo)` validates and saves the six-key pose, then
+- `write_pose_state(pose, mirror_to_motors)` validates and saves the six-key pose, then
   mirrors it to the root state file only when requested.
 
 ### `PickPlaceController`
@@ -146,7 +146,7 @@ Important methods:
 
 `_animation_timing()` uses `ra.VIZ_ANIM_FRAMES` with the shared 16 ms cadence.
 Simulation-only runs use a short two-frame dwell; mirrored runs keep the longer
-servo settle time.
+motor settle time.
 
 ## `ball_pick_place_demo.py`
 
@@ -207,7 +207,7 @@ waypoint names, and real/fake IK-FK adapters so the test files stay focused.
 - Far `down` picks hover inward at `500 mm` and descend with a vertical tool;
   the grasp still targets the exact ball centre.
 - Clicking the map never starts a run; **Run sequence** always rerolls.
-- Servo mirroring is opt-in and off by default.
+- Motor mirroring is opt-in and off by default.
 - No uncommanded gripper twist. Default roll is world-aligned; an explicit
   numeric roll disables that choice.
 - The zero-roll renderer frame remains arm-aligned.
@@ -224,7 +224,7 @@ waypoint names, and real/fake IK-FK adapters so the test files stay focused.
 | `mind/mind.py` | `DEFAULT_STATE`, `save_pose_state()`, and state validation. |
 | `Dum-E.py` | Embeds the shared controller as the Pick & place mode. |
 | `Dum-E-2finger.py` | Embeds the same controller with a two-finger config. |
-| `servo_controller.py` | Reads the optional root state mirror when mirroring is enabled. |
+| `motor_controller.py` | Reads the optional root state mirror when mirroring is enabled. |
 
 ## Verification after changes
 

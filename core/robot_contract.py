@@ -19,7 +19,7 @@ JOINT_LIMITS: Mapping[str, tuple[float, float]] = MappingProxyType(
         "joint2": (-150.0, 150.0),
         "joint3": (-120.0, 120.0),
         "joint4": (-180.0, 180.0),
-        # Legacy name for joint4, kept for saved poses and the servo bridge.
+        # Legacy name for joint4, kept for saved poses and the motor bridge.
         "gripper_roll": (-180.0, 180.0),
         "gripper": GRIPPER_RANGE,
     }
@@ -50,7 +50,7 @@ def replace_with_retry(
 ) -> None:
     """Replace ``path`` with ``temp``, tolerating brief Windows file locks.
 
-    Readers such as the MATLAB follower and the servo bridge open
+    Readers such as the MATLAB follower and the motor bridge open
     ``robot_state.json`` repeatedly.  On Windows that can briefly prevent an
     atomic rename.  Rename first; if it stays locked, fall back to writing the
     bytes in place.  A final failure raises with a clear, actionable message.

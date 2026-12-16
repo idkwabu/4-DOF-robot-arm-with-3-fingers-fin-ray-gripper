@@ -14,7 +14,7 @@ It is maintainer-facing and grounded in the current code. Function/file referenc
 | Natural-language brain | `mind/mind.py`, `mind/system_prompt.txt` |
 | Keyboard control | `keyboard_control/keyboard_control.py`, `keyboard_control/keyboard_gui*.py` |
 | Hand/vision control | `vision/hand_recognition.py` |
-| Hardware / bridge | `servo_controller.py`, `irl/irl.ino`, `core/simulation_bridge.py`, `actual_application/*` |
+| Hardware / bridge | `motor_controller.py`, `actual_application/motor_control/`, `core/simulation_bridge.py` |
 | GUI / adapters / view math | `gui/*.py`, `dume_compat.py`, `Dum-E.py`, `Dum-E-2finger.py` |
 | Tests / model workflow | `tests/*`, `mind/generate_robot_dataset.py`, `mind/train_robot.py`, `mind/merge_robot.py`, `mind/verify_model.py` |
 
@@ -31,7 +31,7 @@ flowchart LR
     F --> H[movements.robot_arm\nFK / IK / interpolation]
     E --> H
     H --> G
-    G --> I[servo_controller.py\nscale + serial]
+    G --> I[motor_controller.py\nvalidate + serial degrees]
     G --> J[core.simulation_bridge.py]
     G --> K[GUI / Simscape / MATLAB consumers]
 ```
@@ -649,30 +649,27 @@ flowchart TD
 
 ## 10. Hardware and simulation bridge
 
-### 10.1 Servo controller (`servo_controller.py`)
+### 10.1 Motor controller (`motor_controller.py`)
 
-Purpose: stream `robot_state.json` to Arduino as six servo angles.
+Purpose: stream `robot_state.json` to the ESP32 using the same engineering units as the simulator.
 
 Algorithm:
 1. Poll state file signature (`mtime_ns`, size); reload only on change.
-2. Parse JSON and validate required keys.
-3. For each joint, clamp logical value to configured range (`LIMITS`).
-4. Scale logical value linearly to servo `[0,180]`:
-   - `scaled = (value - lo) / (hi - lo) * 180`
-   - rounded and clamped to `[0,180]`
-   - `joint1` is identity in range (`0..180`).
+2. Parse JSON and validate the six canonical keys.
+3. Validate each arm joint against `JOINT_LIMITS`; accept legacy `joint4` for roll and legacy 0..100 opening percentages via `normalize_gripper_value()`.
+4. Pass the five arm joints through as signed degrees. Map gripper closure `c` to MG996R degrees: `gripper_deg = 0 + c * 180`.
 5. Send CSV line: `base,joint1,joint2,joint3,gripper_roll,gripper`.
-6. Optionally send neutral pose on startup.
+6. Read the acknowledgement, skip asynchronous `FB`/`WD` lines, and verify that the `OK` echo matches the sent values within wire precision.
 
-This uses linear range mapping (not hardware-specific calibration curves).
+There is no linear `0..180` remap of arm joints. Direction sign, zero offset and mechanical travel are configurable in firmware; identity calibration is only a starting point.
 
-### 10.2 Arduino firmware (`irl/irl.ino`)
+### 10.2 ESP32 firmware (`actual_application/motor_control/`)
 
-1. Read a serial line.
-2. Parse 6 comma-separated integers.
-3. If count/range invalid (`0..180`), return `ERR`.
-4. Attach servos on first valid packet.
-5. Write all six channels and return `OK`.
+`motor_control.ino` reads a newline-terminated CSV line with six signed floats, applies the configured sign/offset and soft limits, then commands five AK V3 actuators and one MG996R. It replies `OK,<six applied values>` followed by `FB,<six values>` (measured CAN positions where available, gripper target otherwise), or `ERR:<reason>` for a malformed command or actuator fault. A watchdog holds and re-sends the last pose at 20 Hz after 500 ms of serial silence; a physical e-stop remains necessary for a hard stop.
+
+`MotorConfig.h` holds CAN IDs 1..5 at 1 Mbit/s, TWAI TX/RX GPIO 5/4, MG996R PWM GPIO 13, 50 Hz PWM with 500..2500 µs endpoints, joint limits from `core/robot_contract.py`, and per-channel sign/offset calibration. `AKMotorCAN.h/.cpp` implements native CubeMars servo mode: extended arbitration id `(packet_id << 8) | motor_id`, `SET_POS_SPD` packet 6 with degrees × 10⁴ and speed/acceleration divided by 10, plus `0x29` status decoding at 0.1° per LSB. The `0x2C` handshake and `0x09` bootloader frames are excluded from position feedback.
+
+The AK drivers must be put into servo mode and have CAN status enabled with CubeMarsTool. Bench calibration must verify CAN IDs, direction, zero, travel, current limits, PWM endpoints, supplies, and common grounding before the arm is attached.
 
 ### 10.3 Simulation bridge (`core/simulation_bridge.py`)
 
@@ -682,13 +679,15 @@ This uses linear range mapping (not hardware-specific calibration curves).
 
 ```mermaid
 flowchart LR
-    A[robot_state.json] --> B[Load + validate + clamp]
-    B --> C[Linear scale to 0..180]
+    A[robot_state.json] --> B[Load + validate + normalize gripper]
+    B --> C[Signed joint degrees + MG996R degrees]
     C --> D[Serial CSV line]
-    D --> E[irl.ino parse/clamp/write]
-    A --> F[simulation_bridge.normalize_pose]
-    F --> G[Atomic bridge JSON envelope]
-    G --> H[Simulink/MATLAB/other consumer]
+    D --> E[ESP32 parse + calibrate + soft-limit]
+    E --> F[CubeMars servo CAN x5 + MG996R PWM]
+    F --> G[OK/FB/ERR acknowledgement]
+    A --> H[simulation_bridge.normalize_pose]
+    H --> I[Atomic bridge JSON envelope]
+    I --> J[Simulink/MATLAB/other consumer]
 ```
 
 ## 11. GUI / adapter algorithms (summary)
@@ -711,7 +710,7 @@ The GUI files mostly orchestrate rendering and user interaction, but they includ
 - `tests/test_resolver.py` and `tests/test_dume_runtime.py`: parser/resolver/state behavior and command handling.
 - `tests/pick_place/*`: zone/geometry validation, sequence generation, controller/frame behavior.
 - `tests/test_keyboard_control.py`: key-jog integration/clamping/writes.
-- `tests/test_servo_controller.py`: scaling/serial mapping behavior.
+- `tests/test_motor_controller.py`: degree mapping, channel map, validation, and echo behavior.
 - `tests/test_view_limits.py`: view bound/grid/zoom math.
 
 ### 12.2 Dataset/model workflow (`mind/`)

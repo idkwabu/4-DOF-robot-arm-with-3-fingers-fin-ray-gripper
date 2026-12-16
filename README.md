@@ -41,7 +41,7 @@ Read this section before assuming any of the above works on hardware.
 | Forward / inverse kinematics | Working in both the module-level API and the `RobotArm` facade |
 | Tkinter GUIs | Working |
 | Fine-tuned model | Working, 99.9% end-to-end — **shipped weights predate the current dataset** |
-| **Hardware / servos** | A six-servo Arduino serial controller is provided; hardware calibration is required. |
+| **Hardware / motors** | ESP32 + native CubeMars CAN controls five AK V3 actuators; an MG996R handles the gripper. Bench calibration is required. |
 | **"Fin-ray" gripper** | **Kinematic only.** Three rigid *curled* fingers (a circular arc of fixed curvature — no joint along a finger). No tendons, no underactuation, no compliant elements. The opening swings the whole finger and is animated, but never changes the reach. |
 | Hand / gesture recognition | Working. `vision/hand_recognition.py` maps palm pose to continuous IK control and writes `robot_state.json`. The old `features_macro/hand_recognition.py` placeholder was removed. |
 | Keyboard control | Working on Windows. `keyboard_control/keyboard_control.py` jogs the six state values with held keys. |
@@ -51,48 +51,69 @@ today is a rigid three-finger gripper whose fingers are curled talons (see the g
 geometry in `movements/robot_arm.py` and `movements/README.md`), not a compliant fin-ray
 or a straight-finger cone. Nothing in the code contradicts that.
 
-The language and GUI layers write pose values to `robot_state.json`. `servo_controller.py`
-can stream that file to an Arduino running `irl/irl.ino`; the servo positions are scaled
-from each joint's logical range to the hobby-servo range of 0..180 degrees.
+The language and GUI layers write pose values to `robot_state.json`. `motor_controller.py`
+streams that file to an ESP32 running `actual_application/motor_control/motor_control.ino`.
+The five AK V3 actuators receive the same signed joint degrees that the simulator uses.
+Only the gripper changes units on the wire: normalized closure `0..1` becomes MG996R
+degrees `0..180` (`0` open, `180` closed).
 
-### Running the servo controller
+### Running the motor controller
 
-Install `pyserial`, connect six servos to Arduino pins **3, 5, 6, 9, 10, and 11** in the
-order base, joint1, joint2, joint3, gripper_roll, gripper closure, and upload
-`irl/irl.ino`. The sketch reads one comma-separated line of six servo angles (0..180) at
-115200 baud, applies the full line, and replies `OK` or `ERR`. It attaches the servos on
-receipt of the first valid pose.
+| State key | Joint | Actuator | Bus / default ID | Wire value |
+|---|---|---|---|---|
+| `base` | base yaw | AK45-36 V3 | CubeMars CAN 1 | degrees, `-180..180` |
+| `joint1` | shoulder | AK60-39 V3 | CubeMars CAN 2 | degrees, `0..180` |
+| `joint2` | elbow | AK45-36 V3 (second unit) | CubeMars CAN 3 | degrees, `-150..150` |
+| `joint3` | wrist pitch | AK45-10 V3 | CubeMars CAN 4 | degrees, `-120..120` |
+| `gripper_roll` | wrist roll | AK-10 V3 | CubeMars CAN 5 | degrees, `-180..180` |
+| `gripper` | gripper | MG996R | ESP32 PWM GPIO 13 | MG996R degrees, `0..180` |
 
-For an Arduino Uno with Arduino CLI installed, install the AVR board core, compile, and
-upload the sketch (replace `COM3` with the board's port):
+The CAN defaults are 11-bit IDs at **1 Mbit/s**. The ESP32 classic TWAI defaults are
+`TX = GPIO 5`, `RX = GPIO 4`, with a 3.3 V transceiver such as the SN65HVD230. Drive the
+MG996R signal through a level shifter on GPIO 13. Power the actuators and gripper from
+their own supplies, tie all supply grounds to the ESP32 ground, and keep clear of the arm
+during first power-up. All pins, IDs, direction signs, zero offsets, travel limits and
+PWM endpoints are collected in `actual_application/motor_control/MotorConfig.h`.
+
+The AK drivers must be switched to **native CubeMars servo mode** and the CAN status
+rate enabled with CubeMarsTool before the bridge will see position feedback. The
+native CAN codec lives in `AKMotorCAN.h/.cpp`; it sends packet `6` (`SET_POS_SPD`) with
+`degrees × 10⁴`, speed/10, and acceleration/10, and decodes `0x29` feedback at
+0.1° per LSB. The `0x2C` handshake and `0x09` bootloader frames are ignored.
+
+Install the ESP32 core, the PWM servo library, and `pyserial`, then compile and upload
+from the project root (replace `COM3` with the board's port):
 
 ```bash
 arduino-cli core update-index
-arduino-cli core install arduino:avr
-arduino-cli compile --fqbn arduino:avr:uno irl
-arduino-cli upload -p COM3 --fqbn arduino:avr:uno irl
-```
+arduino-cli core install esp32:esp32
+arduino-cli lib install ESP32Servo
+arduino-cli compile --fqbn esp32:esp32:esp32 actual_application/motor_control
+arduino-cli upload -p COM3 --fqbn esp32:esp32:esp32 actual_application/motor_control
 
-Install `pyserial` and start the watcher:
-
-```bash
 pip install pyserial
-python servo_controller.py --port COM3
+python motor_controller.py --port COM3
 ```
 
-The watcher reads the root `robot_state.json` by default and sends each changed pose. Use
-`--state PATH` to choose another JSON file, `--baud RATE` to override the 115200 baud
-default, or `--poll SECONDS` to change the 0.1-second polling interval. It validates each
-joint against its logical limits and linearly maps the whole logical range to 0..180:
-base -180..180, shoulder/joint1 0..180 (identity), elbow/joint2 -150..150, wrist/joint3 -120..120,
-gripper_roll -180..180, and gripper closure 0..1 (0 = fully open, 1 = closed). Older state
-files that stored the gripper as 0..100 opening percentages are inverted on read. Older
-state files without
-`gripper_roll` default it to 0°. These are
-generic mappings, not hardware calibration: adjust servo direction, neutral point, and
-mechanical travel for your specific arm before attaching linkages. Power servos from a
-suitable external supply, not the Arduino 5V pin, and connect the supply ground to Arduino
-ground. Keep clear of the arm during initial calibration.
+The sketch reads one newline-terminated comma-separated line at 115200 baud:
+
+```text
+base,joint1,joint2,joint3,gripper_roll,gripper
+```
+
+It replies `OK,<six values>` with the calibrated targets actually applied and an
+additional `FB,<six values>` line containing measured CAN positions where available
+(MG996R feedback is not available, so its target is echoed). Rejected commands return
+`ERR:<reason>`. The host skips asynchronous `FB`/`WD` lines and verifies the `OK` echo
+against what it sent.
+
+`--state PATH` selects another JSON file, `--baud RATE` overrides 115200, and
+`--poll SECONDS` changes the 0.1-second polling interval. Old state files may still use
+`joint4` for roll or 0..100 opening percentages; both are normalized on read. Direction
+signs and zero offsets default to identity, so calibrate them on the bench before
+attaching linkages. If a command stops arriving, the firmware holds the last pose for
+500 ms and then re-sends it at 20 Hz. This is not a torque-off safety device: use a
+physical e-stop or disconnect motor power for a hard stop.
 
 ---
 
@@ -908,7 +929,7 @@ The main `Dum-E.py` GUI shares this file with `mind/mind.py` and mirrors the sam
 six values to a root-level `robot_state.json` for convenient access. At startup it
 initializes that mirror from `mind/robot_state.json`; later GUI pose updates write both
 files. The exception is Pick & place: its ten waypoints write only
-`mind/robot_state.json` unless **Mirror to servo** is enabled. Command mode saves
+`mind/robot_state.json` unless **Mirror to motors** is enabled. Command mode saves
 resolved commands; the joint-angle and XYZ modes save their validated pose when plotted
 or when an animation completes or is stopped. The stored
 gripper value is the normalized closure (0 = open, 1 = closed), matching the visualization's
@@ -977,7 +998,7 @@ diagonally to the exact grasp point with the tool still vertical. Geometry
 allows a 636.95 mm grasp radius for a 40 mm ball, but 550 mm is the
 collision-tested operating boundary. Runs use the shared 60-frame
 eased interpolation, wall-clock paced at 16 ms: 552 frames (~8.8 s) with
-mirroring off, or 652 frames (~10.4 s) with mirroring on to keep the 0.2 s servo
+mirroring off, or 652 frames (~10.4 s) with mirroring on to keep the 0.2 s motor
 settle time. A slow redraw skips display frames rather than stretching the run,
 while all ten waypoint writes are still processed in order. Full derivations are in
 `pick_place_demo/pick_place_calculations.md`.
@@ -1002,8 +1023,8 @@ finger orientation only changes when `joint4` is explicitly commanded. This
 applies to every GUI that shares `movements/robot_arm.py`.
 
 Each waypoint writes a complete six-key pose to `mind/robot_state.json`. The
-**Mirror to servo** checkbox is off by default; ticking it also writes the root
-`robot_state.json` watched by `servo_controller.py`, which can move real
+**Mirror to motors** checkbox is off by default; ticking it also writes the root
+`robot_state.json` watched by `motor_controller.py`, which can move real
 hardware. **Stop** cancels the remaining waypoints.
 
 The pure sequence logic lives in `movements/pick_place.py`; the shared GUI controller

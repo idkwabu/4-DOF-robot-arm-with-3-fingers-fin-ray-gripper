@@ -182,14 +182,31 @@ def _write_json(path: Path, data: dict) -> None:
     brain._write_json(path, data)
 
 SIM_BRIDGE_FILE = BASE_DIR / "simulation_bridge.json"
+SIM_STREAM_HZ = 30.0
+SIM_STREAM_MIN_DT = 1.0 / SIM_STREAM_HZ
 
-def publish_simulation_pose(pose: dict, *, source: str = "gui") -> None:
-    """Best-effort pose publish for MATLAB simulation; never breaks GUI/servo."""
+def publish_simulation_pose(
+    pose: dict,
+    *,
+    source: str = "gui",
+    force: bool = True,
+    min_interval_s: float = 0.0,
+    last_pose: dict | None = None,
+    last_time: float = 0.0,
+) -> tuple[dict | None, float]:
+    """Best-effort pose publish for MATLAB simulation; never breaks GUI/motors."""
     try:
-        from core.simulation_bridge import publish_pose
+        from core.simulation_bridge import poses_close, publish_pose
+        now = time.perf_counter()
+        if not force:
+            if min_interval_s > 0.0 and (now - last_time) < min_interval_s:
+                return last_pose, last_time
+            if last_pose is not None and poses_close(last_pose, pose):
+                return last_pose, last_time
         publish_pose(pose, source=source, path=SIM_BRIDGE_FILE)
+        return dict(pose), now
     except Exception:
-        pass
+        return last_pose, last_time
 
 
 
@@ -218,11 +235,12 @@ def save_state(command: dict) -> None:
     publish_simulation_pose(state, source="command")
 
 
-def save_pose_state(pose: dict) -> None:
+def save_pose_state(pose: dict, *, source: str = "gui", publish: bool = True,
+                    mirror_root: bool = True) -> None:
     """Persist a complete, validated pose produced by a GUI visualization mode."""
-    state = brain.save_pose_state(pose, STATE_FILE)
-    _write_json(ROOT_STATE_FILE, state)
-    publish_simulation_pose(state, source="gui")
+    state = brain.save_pose_state(pose, STATE_FILE, ROOT_STATE_FILE if mirror_root else None)
+    if publish:
+        publish_simulation_pose(state, source=source, force=True)
 
 
 def absolute_command(command: dict) -> dict:
@@ -351,6 +369,11 @@ class DumEApp:
         self._anim_stop_requested = False
         self._anim_start = 0.0
         self._anim_tick = 0
+        self._anim_source = "gui"
+        self._sim_last_pose = None
+        self._sim_last_t = 0.0
+        self._mind_stream_last_pose = None
+        self._mind_stream_last_t = 0.0
 
         self.root.bind("<KeyPress>", self._on_key_press)
         self.root.bind("<KeyRelease>", self._on_key_release)
@@ -536,7 +559,7 @@ class DumEApp:
         mode_row.pack(anchor="w", pady=(4, 0))
         ttk.Label(
             self.pick_frame,
-            text="Publishes simulation_bridge.json for MATLAB sim; robot_state.json remains for servo mirroring.",
+            text="Publishes simulation_bridge.json for MATLAB sim; robot_state.json remains for motor mirroring.",
             font=UI_FONT, wraplength=760,
         ).pack(anchor="w")
 
@@ -894,6 +917,33 @@ class DumEApp:
             opening=self.keyboard.pose["gripper"],
         )
 
+    def _stream_pose_sample(self, angles: JointAngles, opening: float, *, source: str,
+                            force: bool = False) -> None:
+        pose = pose_from_angles(angles, opening)
+        self._sim_last_pose, self._sim_last_t = publish_simulation_pose(
+            pose,
+            source=source,
+            force=force,
+            min_interval_s=0.0 if force else SIM_STREAM_MIN_DT,
+            last_pose=self._sim_last_pose,
+            last_time=self._sim_last_t,
+        )
+        now = time.perf_counter()
+        should_write = force or (
+            (now - self._mind_stream_last_t) >= SIM_STREAM_MIN_DT
+            and (self._mind_stream_last_pose is None
+                 or not all(abs(pose[k] - self._mind_stream_last_pose[k]) <= 1e-4 for k in pose))
+        )
+        if should_write:
+            try:
+                brain.save_pose_state(pose, STATE_FILE)
+                self._mind_stream_last_pose = dict(pose)
+                self._mind_stream_last_t = now
+            except Exception:
+                pass
+        self.state = pose
+        self._refresh_pose_labels()
+
     def _prepare_keyboard(self) -> None:
         pose = {joint: float(self.state[joint]) for joint in kc.JOINTS}
         self.keyboard.pose = pose
@@ -984,9 +1034,14 @@ class DumEApp:
             self._keyboard_needs_flush = False
             self._stop_keyboard(message or "Write failed", show_error=True)
             return
-        publish_simulation_pose(
-            controller.last_written or controller.pose,
+        pose = dict(controller.last_written or controller.pose)
+        self._sim_last_pose, self._sim_last_t = publish_simulation_pose(
+            pose,
             source="keyboard",
+            force=force_publish,
+            min_interval_s=0.0 if force_publish else SIM_STREAM_MIN_DT,
+            last_pose=self._sim_last_pose,
+            last_time=self._sim_last_t,
         )
         self._keyboard_last_publish = time.perf_counter()
         self._keyboard_needs_flush = False
@@ -1160,7 +1215,7 @@ class DumEApp:
         opening_changed = abs(target_opening - start_opening) > 1e-6
         animate = pose_changed or opening_changed
         self._goto_viz_angles(goal, target_opening, animate=animate,
-                              from_opening=start_opening)
+                              from_opening=start_opening, source="command")
         # Movement and home have no other exit, so they have to clear the
         # "Thinking..." that submit_command set. Without this the line stayed
         # stuck on Thinking even though the parser had answered instantly.
@@ -1289,7 +1344,7 @@ class DumEApp:
 
     def _start_animation(self, goal: JointAngles, opening: Optional[float],
                          target: Any, from_opening: Optional[float],
-                         start: Optional[JointAngles] = None) -> None:
+                         start: Optional[JointAngles] = None, *, source: str = "gui") -> None:
         """Prepare the frames and start a wall-clock paced animation.
 
         The timer targets one tick every ``VIZ_ANIM_FRAME_MS``. If a redraw takes
@@ -1298,6 +1353,7 @@ class DumEApp:
         stale frames.
         """
         self._cancel_anim_job()
+        self._anim_source = source
         _prepare_animation(
             self, goal, opening, target, from_opening, start,
             interpolate_joints=interpolate_joints,
@@ -1329,16 +1385,25 @@ class DumEApp:
         target_opening = self.cfg.gripper_opening if opening is None else opening
         if _same_pose(start, goal) and abs(target_opening - start_opening) <= 1e-6:
             self._draw(goal, opening, target)
+            self._stream_pose_sample(goal, target_opening, source="gui", force=True)
             messagebox.showinfo(
                 "DUM-E",
                 "Start and target poses are identical, so there is nothing to\n"
                 "animate. Change the inputs and try again.",
             )
             return
-        self._start_animation(goal, opening, target, start_opening, start=start)
+        self._start_animation(goal, opening, target, start_opening, start=start, source="gui")
 
     def _anim_step(self) -> None:
-        _anim_step_state(self)
+        _anim_step_state(
+            self,
+            on_frame=lambda angles, opening, _index, frame_count: self._stream_pose_sample(
+                angles,
+                float(self.cfg.gripper_opening if opening is None else opening),
+                source=getattr(self, "_anim_source", "gui"),
+                force=_index >= frame_count - 1,
+            ),
+        )
 
     def _anim_stop(self) -> None:
         _anim_stop_state(self)
@@ -1347,7 +1412,8 @@ class DumEApp:
         _anim_finish_state(self, canvas_attr="viz_canvas")
 
     def _goto_viz_angles(self, angles: JointAngles, opening=None, target=None,
-                         animate: bool = False, from_opening=None) -> None:
+                         animate: bool = False, from_opening=None,
+                         source: str = "gui") -> None:
         """Move the arm to a pose without disturbing the chosen mode.
 
         A typed command calls this, and the user may still be part way through
@@ -1357,10 +1423,12 @@ class DumEApp:
         """
         if animate:
             self._start_animation(angles, opening, target, from_opening,
-                                  start=self._angles)
+                                  start=self._angles, source=source)
         else:
             self._cancel_anim_job()
-            self._draw(angles, opening, target)
+            resolved_opening = self.cfg.gripper_opening if opening is None else float(opening)
+            self._draw(angles, resolved_opening, target)
+            self._stream_pose_sample(angles, resolved_opening, source=source, force=True)
 
     def close(self) -> None:
         """Shut down cleanly: drop in-flight work and stop every timer."""

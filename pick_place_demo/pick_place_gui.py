@@ -26,6 +26,17 @@ from matplotlib.patches import Circle, Rectangle
 
 from movements import pick_place as pp
 from movements import robot_arm as ra
+
+def pose_from_angles(angles: ra.JointAngles, opening: float) -> dict[str, float]:
+    return {
+        "base": float(angles.theta_base),
+        "joint1": float(angles.joint1),
+        "joint2": float(angles.joint2),
+        "joint3": float(angles.joint3),
+        "gripper_roll": float(angles.joint4),
+        "gripper": max(0.0, min(1.0, float(opening) / 100.0)),
+    }
+
 from gui.view_limits import GRID_STEP_MM
 
 try:  # ``Dum-E.py`` puts mind/mind.py directly on sys.path.
@@ -60,7 +71,10 @@ RANDOM_INSET_MM = 5.0
 # Match main visualization density/easing. Wall-clock pacing keeps animation
 # smooth; waypoint writes happen only on pose frames.
 PICK_PLACE_FRAMES_PER_MOVE = ra.VIZ_ANIM_FRAMES
-DWELL_FRAMES = 2
+FAST_DWELL_FRAMES = 2
+MOTOR_DWELL_FRAMES = int(
+    round(pp.MOTOR_DWELL_S * 1000.0 / ra.VIZ_ANIM_FRAME_MS)
+)
 
 PICK_INNER_RADIUS_MM = pp.PICK_PLANE.min_radius_for(
     pp.BALL_RADIUS_MAX_MM, pp.COLLISION_MARGIN_MM
@@ -243,14 +257,14 @@ def publish_sim_event(message: dict[str, Any]) -> None:
     try:
         publish_sim_message(message, SIM_BRIDGE_FILE)
     except Exception:
-        # Simulation bridge must never break GUI/servo control.
+        # Simulation bridge must never break GUI/motor control.
         pass
 
 
-def write_pose_state(pose: dict[str, float], mirror_to_servo: bool) -> dict[str, float]:
+def write_pose_state(pose: dict[str, float], mirror_to_motors: bool) -> dict[str, float]:
     """Persist waypoint pose for hardware mirroring (and GUI state)."""
     state = brain.save_pose_state(pose, STATE_FILE)
-    if mirror_to_servo:
+    if mirror_to_motors:
         brain._write_json(ROOT_STATE_FILE, state)
     return state
 
@@ -315,6 +329,10 @@ class PickPlaceController:
         self.bridge_event_id = 0
         self.bridge_waypoint_index = 0
         self.last_bridge_message: dict[str, Any] | None = None
+        self._bridge_last_pose: dict[str, float] | None = None
+        self._bridge_last_t = 0.0
+        self._state_last_pose: dict[str, float] | None = None
+        self._state_last_t = 0.0
 
     @property
     def reach_radius(self) -> float:
@@ -323,6 +341,11 @@ class PickPlaceController:
     def _mirror_enabled(self) -> bool:
         # Default to mirroring when no UI toggle is provided (root Dum-E.py).
         return bool(self.mirror_var.get()) if self.mirror_var is not None else True
+
+    def _animation_timing(self) -> tuple[int, int]:
+        """Pause longer per waypoint when hardware mirroring is enabled."""
+        dwell_frames = MOTOR_DWELL_FRAMES if self._mirror_enabled() else FAST_DWELL_FRAMES
+        return PICK_PLACE_FRAMES_PER_MOVE, dwell_frames
 
     def publish_session_ready(self) -> None:
         """Publish startup pose/scene so sim_dume.m can start before first run."""
@@ -371,6 +394,8 @@ class PickPlaceController:
         pose: dict[str, float],
         frame: pp.Frame,
         waypoint: pp.Waypoint,
+        *,
+        event_id: int | None = None,
     ) -> dict[str, Any]:
         if self.bridge_sequence_id is None:
             self.bridge_sequence_id = uuid.uuid4().hex
@@ -388,7 +413,7 @@ class PickPlaceController:
         return {
             "protocol_version": SIM_PROTOCOL_VERSION,
             "sequence_id": self.bridge_sequence_id,
-            "event_id": self.bridge_event_id + 1,
+            "event_id": (self.bridge_event_id + 1) if event_id is None else int(event_id),
             "event_type": event_type,
             "timestamp_unix": time.time(),
             "waypoint": {
@@ -453,9 +478,10 @@ class PickPlaceController:
         self.waypoints = waypoints
         self.spawn_point = ra.CartesianPoint(pick_xy[0], pick_xy[1], self.pick_plane.surface_z + radius)
         self.drop_point = ra.CartesianPoint(drop_xy[0], drop_xy[1], pp.DROP_ZONE.surface_z + radius)
+        frames_per_move, dwell_frames = self._animation_timing()
         self.frames = pp.build_frames(
             waypoints, self.spawn_point, self.drop_point, self.fk,
-            frames_per_move=PICK_PLACE_FRAMES_PER_MOVE, dwell_frames=DWELL_FRAMES,
+            frames_per_move=frames_per_move, dwell_frames=dwell_frames,
             ball_radius=radius, config=self.cfg,
         )
         self.frame_index = 0
@@ -574,34 +600,74 @@ class PickPlaceController:
             pass
         self.tick()
 
+    def _current_waypoint(self) -> pp.Waypoint | None:
+        if not self.waypoints:
+            return None
+        wi = min(max(self.bridge_waypoint_index, 0), len(self.waypoints) - 1)
+        return self.waypoints[wi]
+
+    def _should_stream(self, now: float, last_t: float, pose: dict[str, float], last_pose: dict[str, float] | None) -> bool:
+        if (now - last_t) < (1.0 / 30.0):
+            return False
+        if last_pose is None:
+            return True
+        return any(abs(float(pose[k]) - float(last_pose.get(k, 0.0))) > 1e-4 for k in pose)
+
+    def _publish_frame_sample(self, frame: pp.Frame, *, force: bool = False) -> None:
+        """Continuously publish pose samples for Simscape/GUI followers."""
+        if publish_sim_message is None or self.bridge_sequence_id is None:
+            return
+        waypoint = self._current_waypoint()
+        if waypoint is None:
+            return
+        pose = pose_from_angles(frame.angles, frame.opening)
+        now = time.perf_counter()
+        if not force and not self._should_stream(now, self._bridge_last_t, pose, self._bridge_last_pose):
+            return
+        self.bridge_event_id += 1
+        msg = self._bridge_message("pose", pose, frame, waypoint, event_id=self.bridge_event_id)
+        publish_sim_event(msg)
+        self.last_bridge_message = msg
+        self._bridge_last_pose = dict(pose)
+        self._bridge_last_t = now
+
+    def _write_frame_state(self, frame: pp.Frame, *, force: bool = False) -> None:
+        pose = pose_from_angles(frame.angles, frame.opening)
+        now = time.perf_counter()
+        mirror = self._mirror_enabled()
+        # Always keep mind state fresh during motion; mirror root only when enabled.
+        if not force and not self._should_stream(now, self._state_last_t, pose, self._state_last_pose):
+            return
+        try:
+            state = brain.save_pose_state(pose, STATE_FILE, ROOT_STATE_FILE if mirror else None)
+            self._state_last_pose = dict(pose)
+            self._state_last_t = now
+            if self.on_state_write is not None:
+                self.on_state_write(state)
+        except (ValueError, OSError, RuntimeError) as exc:
+            self.stop(f"State write failed: {exc}")
+
     def _publish_waypoint(self, frame: pp.Frame) -> None:
-        """Write hardware mirror (optional) and publish one sim waypoint event."""
+        """Publish a waypoint boundary event (state/mirror handled per-frame)."""
         if frame.pose is None or not self.waypoints:
             return
         wi = self.bridge_waypoint_index
         if wi < 0 or wi >= len(self.waypoints):
             return
-
-        # Hardware mirroring: only on waypoint pose frames (keeps animation smooth).
         try:
-            state = write_pose_state(frame.pose, self._mirror_enabled())
-            if self.on_state_write is not None:
-                self.on_state_write(state)
-        except (ValueError, OSError, RuntimeError) as exc:
-            self.stop(f"State write failed: {exc}")
-            return
-
-        # Simulation bridge waypoint event (for sim_dume.m).
-        try:
-            msg = self._bridge_message("waypoint", frame.pose, frame, self.waypoints[wi])
+            self.bridge_event_id += 1
+            msg = self._bridge_message("waypoint", frame.pose, frame, self.waypoints[wi], event_id=self.bridge_event_id)
             publish_sim_event(msg)
-            self.bridge_event_id = msg["event_id"]
             self.last_bridge_message = msg
+            self._bridge_last_pose = dict(frame.pose)
+            self._bridge_last_t = time.perf_counter()
         except Exception as exc:
-            # Keep UI responsive but surface bridge errors.
             self.stop(f"Bridge publish failed: {exc}")
             return
-
+        # Force final state write on waypoint boundaries.
+        self._write_frame_state(frame, force=True)
+        if not self.running:
+            return
         self.bridge_waypoint_index = wi + 1
 
     def tick(self) -> None:
@@ -621,11 +687,18 @@ class PickPlaceController:
 
         self.draw_frame(self.frames[index])
 
-        # Walk crossed frames so waypoint writes/publishes are never skipped.
+        frame = self.frames[index]
+        # Continuous bridge/state stream for every interpolated frame (30 Hz cap).
+        self._publish_frame_sample(frame, force=(index >= frame_count - 1))
+        self._write_frame_state(frame, force=(index >= frame_count - 1))
+        if not self.running:
+            return
+
+        # Walk crossed frames so waypoint boundary events are never skipped.
         while self.frame_index <= index:
-            frame = self.frames[self.frame_index]
-            if frame.pose is not None and self.running:
-                self._publish_waypoint(frame)
+            crossed = self.frames[self.frame_index]
+            if crossed.pose is not None and self.running:
+                self._publish_waypoint(crossed)
                 if not self.running:
                     return
             self.frame_index += 1

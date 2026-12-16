@@ -13,9 +13,9 @@ __pycache__/
 # mind/dum-e-qwen3-robot/, or retrain with mind/train_robot.py.
 mind/dum-e-qwen3-merged/
 
-# Superseded documentation. explain.txt described an ESP32/Arduino firmware
-# layer that never existed in this repository; the root README.md now covers
-# the real architecture and flags the stale sub-docs.
+# Superseded documentation. explain.txt predates the ESP32 motor firmware now
+# tracked in actual_application/motor_control/; the root README.md covers the
+# current architecture and flags stale sub-docs.
 explain.txt
 
 # MediaPipe Tasks hand model, downloaded and cached on first gesture run.

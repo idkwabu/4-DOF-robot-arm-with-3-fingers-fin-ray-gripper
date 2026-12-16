@@ -3,7 +3,7 @@
 One keyboard drives the six values stored in ``robot_state.json``.  Holding a
 key jogs one joint; arrow keys, Shift, and V cover the wrist and gripper.
 The controller reads the current pose at startup, so control never snaps to a
-preset, and writes smoothed poses at 20 Hz for ``servo_controller.py``.
+preset, and writes smoothed poses at 20 Hz for ``motor_controller.py``.
 
 This is Windows-first and uses ``GetAsyncKeyState`` through ``ctypes`` so that
 Shift and the arrow keys can be detected without a third-party dependency.

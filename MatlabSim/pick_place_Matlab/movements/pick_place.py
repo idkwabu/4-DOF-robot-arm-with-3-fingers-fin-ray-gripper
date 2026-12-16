@@ -53,7 +53,7 @@ JOINT3_MODES: tuple[str, ...] = ("auto", "down")
 DOWN_HOVER_RADIUS_MM = 500.0
 WORLD_ROLL_MODE = "world"
 JOINT2_UP = True
-SERVO_DWELL_S = 0.2
+MOTOR_DWELL_S = 0.2
 
 # Ball marker phases.  The ball is attached from Close through Open.
 BALL_AT_PICK = "pick"
@@ -203,7 +203,7 @@ class Waypoint:
     opening: float
     target: ra.CartesianPoint | None
     ball_phase: str
-    dwell_s: float = SERVO_DWELL_S
+    dwell_s: float = MOTOR_DWELL_S
 
 
 @dataclass(frozen=True)
@@ -388,7 +388,7 @@ def build_sequence(
     roll: float | str = WORLD_ROLL_MODE,
     opening_open: float = GRIPPER_OPEN,
     opening_closed: float | None = None,
-    dwell_s: float = SERVO_DWELL_S,
+    dwell_s: float = MOTOR_DWELL_S,
     config: ra.RobotConfig = ra.DEFAULT_CONFIG,
 ) -> tuple[Waypoint, ...]:
     """Build the ten waypoints: pick phase, then place phase, then home.

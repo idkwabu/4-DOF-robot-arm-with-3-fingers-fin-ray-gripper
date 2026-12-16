@@ -3,10 +3,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import servo_controller
+import motor_controller
 
 
-class ServoControllerTests(unittest.TestCase):
+class MotorControllerTests(unittest.TestCase):
     def test_roll_is_validated_and_sent_before_gripper_closure(self):
         state = {
             "base": 0,
@@ -21,11 +21,11 @@ class ServoControllerTests(unittest.TestCase):
             path.write_text(json.dumps(state), encoding="utf-8")
 
             self.assertEqual(
-                servo_controller.load_servo_positions(path),
-                (90, 0, 90, 180, 0, 180),
+                motor_controller.load_motor_commands(path),
+                (0, 0, 0, 120, -180, 180),
             )
 
-    def test_joint1_maps_directly_to_the_servo_range(self):
+    def test_joint1_maps_directly_to_the_actuator_range(self):
         state = {
             "base": 0,
             "joint1": 180,
@@ -38,7 +38,7 @@ class ServoControllerTests(unittest.TestCase):
             path = Path(directory) / "robot_state.json"
             path.write_text(json.dumps(state), encoding="utf-8")
 
-            self.assertEqual(servo_controller.load_servo_positions(path)[1], 180)
+            self.assertEqual(motor_controller.load_motor_commands(path)[1], 180)
 
     def test_out_of_range_roll_is_rejected(self):
         state = {
@@ -54,7 +54,7 @@ class ServoControllerTests(unittest.TestCase):
             path.write_text(json.dumps(state), encoding="utf-8")
 
             with self.assertRaisesRegex(ValueError, "gripper_roll"):
-                servo_controller.load_servo_positions(path)
+                motor_controller.load_motor_commands(path)
 
     def test_legacy_state_defaults_missing_roll_to_zero(self):
         state = {
@@ -69,11 +69,12 @@ class ServoControllerTests(unittest.TestCase):
             path.write_text(json.dumps(state), encoding="utf-8")
 
             self.assertEqual(
-                servo_controller.load_servo_positions(path),
-                (90, 0, 90, 90, 90, 90),
+                motor_controller.load_motor_commands(path),
+                (0, 0, 0, 0, 0, 90),
             )
 
     def test_legacy_gripper_percentage_is_normalized(self):
+        # 100 is a legacy *opening* percentage: fully open -> 0 MG996R degrees.
         state = {
             "base": 0,
             "joint1": 0,
@@ -87,11 +88,11 @@ class ServoControllerTests(unittest.TestCase):
             path.write_text(json.dumps(state), encoding="utf-8")
 
             self.assertEqual(
-                servo_controller.load_servo_positions(path),
-                (90, 0, 90, 90, 90, 0),
+                motor_controller.load_motor_commands(path),
+                (0, 0, 0, 0, 0, 0),
             )
 
-    def test_gripper_endpoints_map_to_open_and_closed(self):
+    def test_gripper_endpoints_map_to_open_and_closed_degrees(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "robot_state.json"
             for value, expected in ((0.0, 0), (1.0, 180)):
@@ -105,7 +106,7 @@ class ServoControllerTests(unittest.TestCase):
                 }
                 path.write_text(json.dumps(state), encoding="utf-8")
                 self.assertEqual(
-                    servo_controller.load_servo_positions(path)[-1], expected
+                    motor_controller.load_motor_commands(path)[-1], expected
                 )
 
     def test_out_of_range_gripper_is_rejected(self):
@@ -122,7 +123,31 @@ class ServoControllerTests(unittest.TestCase):
             path.write_text(json.dumps(state), encoding="utf-8")
 
             with self.assertRaisesRegex(ValueError, "gripper"):
-                servo_controller.load_servo_positions(path)
+                motor_controller.load_motor_commands(path)
+
+    def test_channel_map_matches_the_chosen_hardware(self):
+        self.assertEqual(
+            [(c.key, c.actuator, c.bus, c.address) for c in motor_controller.MOTOR_CHANNELS],
+            [
+                ("base", "AK45-36 V3", "can", 1),
+                ("joint1", "AK60-39 V3", "can", 2),
+                ("joint2", "AK45-36 V3", "can", 3),
+                ("joint3", "AK45-10 V3", "can", 4),
+                ("gripper_roll", "AK-10 V3", "can", 5),
+                ("gripper", "MG996R", "pwm", 13),
+            ],
+        )
+
+    def test_wire_format_uses_signed_degrees(self):
+        self.assertEqual(
+            motor_controller.format_commands((90.0, 120.0, -105.0, -75.0, 0.0, 90.0)),
+            "90,120,-105,-75,0,90",
+        )
+
+    def test_echo_is_compared_numerically(self):
+        motor_controller.verify_echo((90.0, -105.0), (90.0, -105.0))
+        with self.assertRaisesRegex(RuntimeError, "joint1"):
+            motor_controller.verify_echo((90.0, -105.0), (90.0, -100.0))
 
 
 if __name__ == "__main__":

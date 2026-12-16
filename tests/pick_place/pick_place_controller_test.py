@@ -128,7 +128,7 @@ class SharedControllerTests(unittest.TestCase):
             writes.append((dict(pose), mirror))
             return dict(pose)
 
-        with patch.object(gui, "write_pose", side_effect=fake_write):
+        with patch.object(gui, "write_pose_state", side_effect=fake_write):
             ticks = self.run_to_completion(controller, root)
 
         self.assertEqual(ticks, len(controller.frames) - 1)
@@ -151,7 +151,7 @@ class SharedControllerTests(unittest.TestCase):
         controller.rng = random.Random(3)
         controller.select_spawn_point(400.0, -100.0)
 
-        with patch.object(gui, "write_pose", side_effect=lambda pose, _: pose):
+        with patch.object(gui, "write_pose_state", side_effect=lambda pose, _: pose):
             controller.run()
             pending = controller.after_job
             controller.stop()
@@ -199,7 +199,7 @@ class SharedControllerTests(unittest.TestCase):
 
         writes = []
         with patch.object(
-            gui, "write_pose",
+            gui, "write_pose_state",
             side_effect=lambda pose, _mirror: writes.append(dict(pose)) or pose,
         ):
             self.run_to_completion(controller, root)
@@ -234,7 +234,7 @@ class SharedControllerTests(unittest.TestCase):
         self.assertEqual(gui.PICK_PLACE_FRAMES_PER_MOVE, ra.VIZ_ANIM_FRAMES)
         self.assertEqual(gui.PICK_PLACE_FRAMES_PER_MOVE, 60)
         self.assertEqual(gui.FAST_DWELL_FRAMES, 2)
-        self.assertEqual(gui.SERVO_DWELL_FRAMES, 12)
+        self.assertEqual(gui.MOTOR_DWELL_FRAMES, 12)
 
     def test_animation_timing_follows_the_mirror_checkbox(self) -> None:
         controller, _, _, _, _ = self.make_controller()
@@ -246,9 +246,9 @@ class SharedControllerTests(unittest.TestCase):
         controller.mirror_var.set(True)
         self.assertEqual(
             controller._animation_timing(),
-            (gui.PICK_PLACE_FRAMES_PER_MOVE, gui.SERVO_DWELL_FRAMES),
+            (gui.PICK_PLACE_FRAMES_PER_MOVE, gui.MOTOR_DWELL_FRAMES),
         )
-        self.assertGreater(gui.SERVO_DWELL_FRAMES, gui.FAST_DWELL_FRAMES)
+        self.assertGreater(gui.MOTOR_DWELL_FRAMES, gui.FAST_DWELL_FRAMES)
 
     def test_fast_preview_keeps_one_write_per_waypoint(self) -> None:
         controller, _, _, _, _ = self.make_controller()
@@ -265,12 +265,12 @@ class SharedControllerTests(unittest.TestCase):
             sum(frame.pose is not None for frame in controller.frames), 10
         )
 
-    def test_mirrored_preview_keeps_the_servo_dwell_frames(self) -> None:
+    def test_mirrored_preview_keeps_the_motor_dwell_frames(self) -> None:
         controller, _, _, _, _ = self.make_controller()
         controller.select_spawn_point(400.0, -100.0)
 
         expected = (
-            1 + 10 * gui.SERVO_DWELL_FRAMES
+            1 + 10 * gui.MOTOR_DWELL_FRAMES
             + 9 * (gui.PICK_PLACE_FRAMES_PER_MOVE - 1)
         )
         self.assertEqual(expected, 652)
@@ -286,7 +286,7 @@ class SharedControllerTests(unittest.TestCase):
             return dict(pose)
 
         with patch.object(controller, "draw_frame") as draw_spy, \
-             patch.object(gui, "write_pose", side_effect=fake_write), \
+             patch.object(gui, "write_pose_state", side_effect=fake_write), \
              patch.object(
                  gui.time, "perf_counter", side_effect=[0.0, 0.05, 0.05]
              ):

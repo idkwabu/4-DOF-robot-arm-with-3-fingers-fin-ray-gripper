@@ -15,7 +15,7 @@ The implementation is split across:
 - `pick_place_demo/pick_place_gui.py` — shared map, 3D view and state writes,
 - `pick_place_demo/ball_pick_place_demo.py` — thin launcher for the standalone window.
 
-No hardware command is sent unless **Mirror to servo** is enabled. The normal
+No hardware command is sent unless **Mirror to motors** is enabled. The normal
 path writes only `mind/robot_state.json`.
 
 ---

@@ -42,7 +42,7 @@ joint-limit validation, FK→IK→FK verification, a 3D visualization — plus
 `Animate` button), in which the gripper closure is animated *in step* with the
 arm rather than snapping — available both as a text CLI (`robot_arm.py`) and as a
 **tkinter desktop GUI** (`gui/robot_arm_gui.py`) with the 5 workflow stages.
-Deliberately **not** implemented: Arduino, serial, servo control, camera,
+Deliberately **not** implemented: Arduino, serial, motor control, camera,
 vision, speech, LLM/AI, web, databases, motion planning.
 
 ---
@@ -946,7 +946,7 @@ classic robot questions:
 | *If I set the joints this way, where is the hand?* | **forward** (FK) | one `(x, y, z)` — unique and cheap |
 | *To reach this point, which joint angles do I need?* | **inverse** (IK) | two elbow poses (`joint2-up` / `joint2-down`) |
 
-It is pure mathematics + a 3D plot: no Arduino, no servos, no hardware. It is
+It is pure mathematics + a 3D plot: no Arduino, no motors, no hardware. It is
 the *brain* that a future controller would call. Everything lives in
 `robot_arm.py` (math core + CLI), with `gui/robot_arm_gui.py` (tkinter UI) on top.
 
@@ -1081,10 +1081,10 @@ and `joint1`. So `(400,0,100)` and `(0,400,100)` (both `d = 400` from the joint1
 | Check | Question | Purview |
 | --- | --- | --- |
 | `is_reachable` | Is the point inside the geometric shell `[|L1−m_g|, L1+m_g]`? | geometry only |
-| `check_joint_limits` | Does the *physical* arm allow those angles? | servo ranges |
+| `check_joint_limits` | Does the *physical* arm allow those angles? | actuator ranges |
 
 A point can easily be reachable yet unachievable (both IK solutions outside
-the servo limits), or the other way around. That is why they are separate
+the actuator limits), or the other way around. That is why they are separate
 functions with separate purposes — and why the IK is deliberately allowed to
 return angles outside the limits (it answers the *geometric* question; you
 validate the *physical* one yourself).
@@ -1272,6 +1272,6 @@ still eased during an animation.
   arm accelerates out of the start pose and decelerates into the target
   instead of moving at constant speed.
 - **Joint-space interpolation** — per-joint linear motion between two poses
-  (what real servos approximate), the opposite of a Cartesian straight-line
+  (what real actuators approximate), the opposite of a Cartesian straight-line
   hand path.
 
