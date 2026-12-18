@@ -67,3 +67,21 @@ def write_pose_files(
             unique=True, cleanup=True, flush=False,
         )
 
+
+class PoseRateLimiter:
+    """Throttle repeated live-pose writes to a fixed interval."""
+
+    def __init__(self, min_interval_s: float = 0.05) -> None:
+        self.min_interval_s = max(0.0, float(min_interval_s))
+        self._next_at = 0.0
+
+    def should_write(self, now: float | None = None) -> bool:
+        timestamp = time.perf_counter() if now is None else float(now)
+        if timestamp < self._next_at:
+            return False
+        self._next_at = timestamp + self.min_interval_s
+        return True
+
+    def reset(self) -> None:
+        self._next_at = 0.0
+

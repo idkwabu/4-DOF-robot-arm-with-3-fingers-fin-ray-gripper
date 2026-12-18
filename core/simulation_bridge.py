@@ -23,6 +23,7 @@ PICK_PLACE_EVENT_TYPES = {
     "session_ready",
     "sequence_started",
     "waypoint",
+    "frame",
     "sequence_completed",
     "sequence_stopped",
 }

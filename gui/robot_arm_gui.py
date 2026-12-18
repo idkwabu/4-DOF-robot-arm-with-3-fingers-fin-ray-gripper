@@ -66,16 +66,19 @@ from gui.widgets import (
     joint_values_grid,
     target_values_grid,
 )
-from core.state_io import write_json_atomic
+from core.state_io import PoseRateLimiter, write_json_atomic
 from core.state_utils import pose_from_angles  # noqa: E402
+try:
+    from core.simulation_bridge import publish_pose as publish_sim_pose
+except Exception:
+    publish_sim_pose = None
 from gui.view_limits import (
     Limits,
     ZOOM_IN_FACTOR,
     ZOOM_OUT_FACTOR,
-    origin_centered_limits,
-    span,  # re-exported for tests and older callers
-    zoom_limits,  # re-exported for tests and older callers
-    zoom_within_bounds,  # re-exported for tests and older callers
+    origin_centered_limits,  # re-exported for tests and older callers
+    # re-exported for tests and older callers
+    # re-exported for tests and older callers
 )
 
 import matplotlib
@@ -113,11 +116,19 @@ def _write_state(path: Path, state: dict) -> None:
 
 
 def _persist_pose(angles: ra.JointAngles, opening: Optional[float],
-                  config: ra.RobotConfig) -> None:
+                  config: ra.RobotConfig, *, publish_live: bool = True,
+                  publish_bridge: bool = True) -> dict[str, float]:
     effective_opening = config.gripper_opening if opening is None else opening
     state = pose_from_angles(angles, effective_opening)
     _write_state(MIND_STATE_FILE, state)
-    _write_state(ROOT_STATE_FILE, state)
+    if publish_live:
+        _write_state(ROOT_STATE_FILE, state)
+    if publish_bridge and publish_sim_pose is not None:
+        try:
+            publish_sim_pose(state, source="robot_arm_gui")
+        except Exception:
+            pass
+    return state
 
 
 class RobotArmApp:
@@ -200,6 +211,7 @@ class RobotArmApp:
         self.base_view_limits = None
         self.zoom_factor = 1.0
         self._anim_base_limits = None
+        self._state_write_limiter = PoseRateLimiter(0.05)
 
     # ------------------------------------------------------------------
     # Compact field placement shared by every tab
@@ -712,8 +724,8 @@ class RobotArmApp:
         except ValueError as exc:
             messagebox.showerror("DUM-E", str(exc))
             return
-        # Save the commanded pose before the first animation frame begins.
-        _persist_pose(goal, opening, self.cfg)
+        # Remember the commanded target pose; live frames stream root/bridge.
+        _persist_pose(goal, opening, self.cfg, publish_live=False, publish_bridge=False)
         start = self._current_angles or ra.HOME_ANGLES
         start_opening = (self._current_opening if self._current_opening is not None
                          else self.cfg.gripper_opening)
@@ -721,6 +733,7 @@ class RobotArmApp:
         if _same_pose(start, goal) and _same_opening(start_opening, target_opening):
             # Nothing would visibly move; draw once and tell the user why.
             self._draw(goal, target, opening)
+            _persist_pose(goal, opening, self.cfg, publish_live=True, publish_bridge=True)
             messagebox.showinfo(
                 "DUM-E",
                 "Start and target poses are identical - there is nothing to\n"
@@ -730,18 +743,42 @@ class RobotArmApp:
             return
         self._start_animation(goal, opening, target, start_opening, start=start)
 
+    def _publish_live_animation_pose(self, angles, opening, _index: int) -> None:
+        limiter = getattr(self, "_state_write_limiter", None)
+        should_write = limiter is None or limiter.should_write()
+        effective_opening = self.cfg.gripper_opening if opening is None else opening
+        pose = pose_from_angles(angles, effective_opening)
+        if should_write:
+            try:
+                _write_state(ROOT_STATE_FILE, pose)
+            except Exception:
+                pass
+        if publish_sim_pose is not None:
+            try:
+                publish_sim_pose(pose, source="robot_arm_gui_live")
+            except Exception:
+                pass
+
     def _anim_step(self) -> None:
         _anim_step_state(
             self,
             draw_frame=lambda angles, opening, target, limits: self._draw(
                 angles, target, opening, limits
             ),
+            on_frame=self._publish_live_animation_pose,
         )
 
     def _anim_stop(self) -> None:
         _anim_stop_state(self)
 
     def _anim_finish(self) -> None:
+        try:
+            angles = getattr(self, "_current_angles", None)
+            if angles is not None:
+                _persist_pose(angles, getattr(self, "_current_opening", None), self.cfg,
+                              publish_live=True, publish_bridge=True)
+        except Exception:
+            pass
         _anim_finish_state(self, canvas_attr="canvas")
 
     def _goto_viz_angles(self, angles: ra.JointAngles, opening=None, target=None) -> None:
@@ -756,7 +793,7 @@ class RobotArmApp:
         roll_field.var.set(f"{angles.joint4:.3f}")
         self.v_open_a.var.set("" if opening is None else f"{opening:.3f}")
         self.notebook.select(self.viz_tab_index)
-        _persist_pose(angles, opening, getattr(self, "cfg", DEFAULT_CFG))
+        _persist_pose(angles, opening, getattr(self, "cfg", DEFAULT_CFG), publish_live=True, publish_bridge=True)
         self._draw(angles, target, opening)
 
 

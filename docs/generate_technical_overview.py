@@ -173,10 +173,6 @@ def h2(doc: Document, text: str) -> None:
     doc.add_heading(text, level=2)
 
 
-def h3(doc: Document, text: str) -> None:
-    doc.add_heading(text, level=3)
-
-
 def para(doc: Document, text: str) -> None:
     doc.add_paragraph(text)
 

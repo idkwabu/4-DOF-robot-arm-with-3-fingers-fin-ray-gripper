@@ -434,37 +434,6 @@ def _load_cad_finger_meshes() -> tuple[_CadFingerMesh, ...]:
 _CAD_FINGER_MESHES = _load_cad_finger_meshes()
 
 
-def _load_cad_link_triangles(link_name: str) -> np.ndarray:
-    """Load a link visual mesh as triangles in that link's local frame (mm)."""
-    model_dir = Path(__file__).resolve().parent.parent
-    robot = ET.parse(model_dir / "dum_e_v2_mk16.urdf").getroot()
-    links = {element.get("name"): element for element in robot.findall("link")}
-    link = links[link_name]
-    mesh = link.find("visual/geometry/mesh")
-    if mesh is None:
-        raise ValueError(f"CAD link {link_name} has no visual mesh.")
-    mesh_path = model_dir / mesh.get("filename", "")
-    data = mesh_path.read_bytes()
-    if len(data) < 84:
-        raise ValueError(f"CAD mesh is not a binary STL: {mesh_path}")
-    facet_count = struct.unpack_from("<I", data, 80)[0]
-    if len(data) != 84 + 50 * facet_count:
-        raise ValueError(f"CAD mesh has an invalid STL size: {mesh_path}")
-    facet_dtype = np.dtype(
-        [
-            ("normal", "<f4", (3,)),
-            ("vertices", "<f4", (3, 3)),
-            ("attribute", "<u2"),
-        ]
-    )
-    facets = np.frombuffer(data, dtype=facet_dtype, count=facet_count, offset=84)
-    scale = np.fromstring(mesh.get("scale", "1 1 1"), sep=" ")
-    visual_xyz, visual_rpy = _origin_xyz_rpy(link.find("visual"))
-    triangles = facets["vertices"].astype(float) * scale
-    triangles = (triangles @ _rpy_matrix(visual_rpy).T + visual_xyz) * 1000.0
-    return triangles
-
-
 def _cad_finger_pivot_angle(closure: float) -> float:
     servo_deg = closure * CAD_GRIPPER_CLOSED_DEG
     servo_samples = [sample[0] for sample in _CAD_SERVO_TO_FINGER_DEG]

@@ -60,6 +60,7 @@ def step(
     *,
     frame_ms: float = VIZ_ANIM_FRAME_MS,
     draw_frame: Optional[Callable[[Any, Optional[float], Any, Any], None]] = None,
+    on_frame: Optional[Callable[[Any, Optional[float], int], None]] = None,
 ) -> None:
     """Draw the frame due now and schedule the next absolute tick."""
     if not owner._anim_frames or owner._anim_stop_requested:
@@ -82,6 +83,11 @@ def step(
             owner._anim_frames[index], owner._anim_openings[index],
             owner._anim_target, owner._anim_limits,
         )
+    if on_frame is not None:
+        try:
+            on_frame(owner._anim_frames[index], owner._anim_openings[index], index)
+        except Exception:
+            pass
     if index >= frame_count - 1:
         owner._anim_finish()
         return

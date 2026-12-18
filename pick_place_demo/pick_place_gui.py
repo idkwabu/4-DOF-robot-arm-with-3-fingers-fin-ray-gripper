@@ -26,6 +26,7 @@ from matplotlib.patches import Circle, Rectangle
 
 from movements import pick_place as pp
 from movements import robot_arm as ra
+from core.state_utils import pose_from_angles
 from gui.view_limits import GRID_STEP_MM
 
 try:  # ``Dum-E.py`` puts mind/mind.py directly on sys.path.
@@ -42,6 +43,7 @@ try:
     from core.simulation_bridge import BRIDGE_FILE as SIM_BRIDGE_FILE
     from core.simulation_bridge import PROTOCOL_VERSION as SIM_PROTOCOL_VERSION
     from core.simulation_bridge import publish_message as publish_sim_message
+    from core.state_io import PoseRateLimiter
 except Exception:  # optional dependency for non-sim launch contexts
     SIM_BRIDGE_FILE = PROJECT_ROOT / "simulation_bridge.json"
     SIM_PROTOCOL_VERSION = 1
@@ -318,6 +320,8 @@ class PickPlaceController:
         self.bridge_event_id = 0
         self.bridge_waypoint_index = 0
         self.last_bridge_message: dict[str, Any] | None = None
+        self._state_write_limiter = PoseRateLimiter(0.05)
+        self._last_live_pose: dict[str, float] | None = None
 
     @property
     def reach_radius(self) -> float:
@@ -331,6 +335,20 @@ class PickPlaceController:
         """Pause longer per waypoint when hardware mirroring is enabled."""
         dwell_frames = MOTOR_DWELL_FRAMES if self._mirror_enabled() else FAST_DWELL_FRAMES
         return PICK_PLACE_FRAMES_PER_MOVE, dwell_frames
+
+    def _current_phase(self) -> tuple[str, ra.CartesianPoint | None]:
+        """Ball phase/center for the active segment (used for live frame events)."""
+        if not self.waypoints:
+            return (pp.BALL_AT_PICK, self.spawn_point)
+        index = min(max(self.bridge_waypoint_index - 1, 0), len(self.waypoints) - 1)
+        waypoint = self.waypoints[index]
+        center = waypoint.ball_center
+        if center is None:
+            if waypoint.ball_phase == pp.BALL_AT_DROP:
+                center = self.drop_point
+            else:
+                center = self.spawn_point
+        return waypoint.ball_phase, center
 
     def publish_session_ready(self) -> None:
         """Publish startup pose/scene so sim_dume.m can start before first run."""
@@ -583,6 +601,45 @@ class PickPlaceController:
             pass
         self.tick()
 
+    def _pose_for_frame(self, frame: pp.Frame) -> dict[str, float]:
+        if frame.pose is not None:
+            return dict(frame.pose)
+        return pose_from_angles(frame.angles, frame.opening)
+
+    def _publish_live_frame(self, frame: pp.Frame, *, force: bool = False) -> None:
+        """Publish interpolated motion so bridge/state follow the arm live."""
+        if not self.waypoints:
+            return
+        pose = self._pose_for_frame(frame)
+        phase, center = self._current_phase()
+        waypoint = pp.Waypoint(
+            name=f"Live ({self.bridge_waypoint_index}/{len(self.waypoints)})",
+            angles=frame.angles,
+            opening=frame.opening,
+            target=None,
+            ball_phase=phase,
+            ball_center=center,
+        )
+        self._last_live_pose = dict(pose)
+        # Hardware/motor state: throttled to ~20 Hz, but always allow forced writes.
+        if force or self._state_write_limiter.should_write():
+            try:
+                state = write_pose_state(pose, self._mirror_enabled())
+                if self.on_state_write is not None:
+                    self.on_state_write(state)
+            except (ValueError, OSError, RuntimeError) as exc:
+                self.stop(f"State write failed: {exc}")
+                return
+        # Simulation bridge: publish every live frame for smooth MATLAB tracking.
+        try:
+            msg = self._bridge_message("frame", pose, frame, waypoint)
+            publish_sim_event(msg)
+            self.bridge_event_id = msg["event_id"]
+            self.last_bridge_message = msg
+        except Exception as exc:
+            self.stop(f"Bridge publish failed: {exc}")
+            return
+
     def _publish_waypoint(self, frame: pp.Frame) -> None:
         """Write hardware mirror (optional) and publish one sim waypoint event."""
         if frame.pose is None or not self.waypoints:
@@ -591,18 +648,21 @@ class PickPlaceController:
         if wi < 0 or wi >= len(self.waypoints):
             return
 
-        # Hardware mirroring: only on waypoint pose frames (keeps animation smooth).
+        pose = dict(frame.pose)
+        # Hardware mirroring: waypoint writes are always persisted.
         try:
-            state = write_pose_state(frame.pose, self._mirror_enabled())
+            state = write_pose_state(pose, self._mirror_enabled())
             if self.on_state_write is not None:
                 self.on_state_write(state)
+            self._last_live_pose = dict(pose)
+            self._state_write_limiter.reset()
         except (ValueError, OSError, RuntimeError) as exc:
             self.stop(f"State write failed: {exc}")
             return
 
         # Simulation bridge waypoint event (for sim_dume.m).
         try:
-            msg = self._bridge_message("waypoint", frame.pose, frame, self.waypoints[wi])
+            msg = self._bridge_message("waypoint", pose, frame, self.waypoints[wi])
             publish_sim_event(msg)
             self.bridge_event_id = msg["event_id"]
             self.last_bridge_message = msg
@@ -637,9 +697,22 @@ class PickPlaceController:
                 self._publish_waypoint(frame)
                 if not self.running:
                     return
+            elif frame.pose is None and self.running:
+                self._publish_live_frame(frame)
+                if not self.running:
+                    return
             self.frame_index += 1
 
+        # Publish the currently displayed interpolated frame (if it is not a waypoint)
+        # so the bridge/state follow motion even on long dwells or throttled writes.
+        current = self.frames[index]
+        if self.running and current.pose is None:
+            self._publish_live_frame(current)
+
         if index >= frame_count - 1:
+            # Ensure the final displayed pose is persisted before completion.
+            if self.running and self.frames[-1].pose is None:
+                self._publish_live_frame(self.frames[-1], force=True)
             self.finish("Sequence complete. Ball resting in the drop zone.")
             return
 
@@ -656,6 +729,32 @@ class PickPlaceController:
     def end_run(self, message: str, *, cancel_after: bool = False) -> None:
         """Shared teardown for completion, Stop, and write/publish errors."""
         bridge_error = None
+        # Persist the latest displayed pose on stop/finish so state files match the arm.
+        if self.running and self.frames:
+            try:
+                last = self.frames[min(max(self.frame_index - 1, 0), len(self.frames) - 1)]
+                pose = self._pose_for_frame(last)
+                if self._last_live_pose != pose:
+                    state = write_pose_state(pose, self._mirror_enabled())
+                    if self.on_state_write is not None:
+                        self.on_state_write(state)
+                    self._last_live_pose = dict(pose)
+                if publish_sim_message is not None:
+                    phase, center = self._current_phase()
+                    waypoint = pp.Waypoint(
+                        name="Stopped",
+                        angles=last.angles,
+                        opening=last.opening,
+                        target=None,
+                        ball_phase=phase,
+                        ball_center=center,
+                    )
+                    msg = self._bridge_message("frame", pose, last, waypoint)
+                    publish_sim_event(msg)
+                    self.bridge_event_id = msg["event_id"]
+                    self.last_bridge_message = msg
+            except Exception as exc:
+                bridge_error = exc
         if self.running and self.last_bridge_message is not None and publish_sim_message is not None:
             try:
                 terminal = dict(self.last_bridge_message)

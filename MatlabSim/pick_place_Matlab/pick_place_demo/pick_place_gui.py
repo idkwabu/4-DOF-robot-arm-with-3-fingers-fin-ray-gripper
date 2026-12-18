@@ -24,9 +24,10 @@ from typing import Any, Callable
 from matplotlib.figure import Figure
 from matplotlib.patches import Circle, Rectangle
 
-from bridge_protocol import BRIDGE_FILE, PROTOCOL_VERSION, publish_message
+from bridge_protocol import PROTOCOL_VERSION, publish_message
 from movements import pick_place as pp
 from movements import robot_arm as ra
+from core.state_utils import pose_from_angles
 from gui.view_limits import GRID_STEP_MM
 
 try:  # Resolve the shared default pose from the repository's mind package.
@@ -328,6 +329,45 @@ class PickPlaceController:
         """Return ``(frames_per_move, dwell_frames)`` for the local simulation."""
         return PICK_PLACE_FRAMES_PER_MOVE, FAST_DWELL_FRAMES
 
+    def _current_phase(self) -> tuple[str, ra.CartesianPoint | None]:
+        if not self.waypoints:
+            return (pp.BALL_AT_PICK, self.spawn_point)
+        index = min(max(self.bridge_waypoint_index - 1, 0), len(self.waypoints) - 1)
+        waypoint = self.waypoints[index]
+        center = waypoint.ball_center
+        if center is None:
+            if waypoint.ball_phase == pp.BALL_AT_DROP:
+                center = self.drop_point
+            else:
+                center = self.spawn_point
+        return waypoint.ball_phase, center
+
+    def _pose_for_frame(self, frame: pp.Frame) -> dict[str, float]:
+        if frame.pose is not None:
+            return dict(frame.pose)
+        return pose_from_angles(frame.angles, frame.opening)
+
+    def _publish_live_frame(self, frame: pp.Frame) -> None:
+        if not self.waypoints:
+            return
+        pose = self._pose_for_frame(frame)
+        phase, center = self._current_phase()
+        waypoint = pp.Waypoint(
+            name=f"Live ({self.bridge_waypoint_index}/{len(self.waypoints)})",
+            angles=frame.angles,
+            opening=frame.opening,
+            target=None,
+            ball_phase=phase,
+            ball_center=center,
+        )
+        try:
+            msg = self._bridge_message("frame", pose, frame, waypoint)
+            publish_message(msg)
+            self.bridge_event_id = msg["event_id"]
+            self.last_bridge_message = msg
+        except (ValueError, OSError, RuntimeError) as exc:
+            self.stop(f"Bridge write failed: {exc}")
+
     def publish_session_ready(self) -> None:
         """Publish the startup pose and geometry before MATLAB starts Simscape."""
         radius = self._session_ball_radius
@@ -602,7 +642,8 @@ class PickPlaceController:
 
         self.draw_frame(self.frames[index])
         # Wall-clock pacing can skip displayed frames after a slow redraw. Walk
-        # every crossed frame so each waypoint still writes exactly once.
+        # every crossed frame so each waypoint still publishes once, and publish
+        # interpolated frames so MATLAB follows the arm live.
         while self.frame_index <= index:
             frame = self.frames[self.frame_index]
             if frame.pose is not None:
@@ -621,7 +662,15 @@ class PickPlaceController:
                 except (ValueError, OSError, RuntimeError) as exc:
                     self.stop(f"Bridge write failed: {exc}")
                     return
+            elif frame.pose is None and self.running:
+                self._publish_live_frame(frame)
+                if not self.running:
+                    return
             self.frame_index += 1
+
+        current = self.frames[index]
+        if self.running and current.pose is None:
+            self._publish_live_frame(current)
 
         if index >= frame_count - 1:
             self.finish("Sequence complete. Ball resting in the drop zone.")

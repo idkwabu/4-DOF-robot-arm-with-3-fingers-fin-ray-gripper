@@ -117,7 +117,7 @@ class SharedControllerTests(unittest.TestCase):
         self.assertFalse(controller.running)
         self.assertEqual(root.jobs, [])
 
-    def test_run_keeps_spawn_rerolls_and_writes_ten_six_key_poses(self) -> None:
+    def test_run_keeps_spawn_rerolls_and_writes_waypoint_and_live_poses(self) -> None:
         controller, root, _, stop_btn, _ = self.make_controller()
         controller.rng = random.Random(17)
         controller.select_spawn_point(412.7, -87.3)
@@ -138,13 +138,19 @@ class SharedControllerTests(unittest.TestCase):
                             preview)
         self.assertFalse(controller.running)
         self.assertEqual(stop_btn.state, "disabled")
-        self.assertEqual(len(writes), 10)
+        # Waypoint writes must still happen; live frames add throttled writes too.
+        self.assertGreaterEqual(len(writes), 10)
         expected_keys = {
             "base", "joint1", "joint2", "joint3", "gripper_roll", "gripper"
         }
         for pose, mirror in writes:
             self.assertEqual(set(pose), expected_keys)
             self.assertTrue(mirror)
+        # Every waypoint pose must have been written at least once.
+        waypoint_poses = [gui.pose_from_angles(w.angles, w.opening) for w in controller.waypoints]
+        written_poses = [pose for pose, _mirror in writes]
+        for wp in waypoint_poses:
+            self.assertTrue(any(w == wp for w in written_poses))
 
     def test_stop_cancels_the_pending_frame(self) -> None:
         controller, root, _, stop_btn, _ = self.make_controller()
@@ -207,9 +213,12 @@ class SharedControllerTests(unittest.TestCase):
         expected_keys = {
             "base", "joint1", "joint2", "joint3", "gripper_roll", "gripper"
         }
-        self.assertEqual(len(writes), 10)
+        self.assertGreaterEqual(len(writes), 10)
         for pose in writes:
             self.assertEqual(set(pose), expected_keys)
+        waypoint_poses = [gui.pose_from_angles(w.angles, w.opening) for w in controller.waypoints]
+        for wp in waypoint_poses:
+            self.assertTrue(any(w == wp for w in writes))
 
     def test_controller_binds_ik_and_fk_to_the_active_config(self) -> None:
         config = ra.RobotConfig(gripper_fingers=2)
@@ -285,17 +294,26 @@ class SharedControllerTests(unittest.TestCase):
             writes.append((dict(pose), mirror))
             return dict(pose)
 
+        # 0ms at run start, then 50ms when tick evaluates (skips ahead).
+        times = iter([0.0, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05])
+        def fake_perf():
+            try:
+                return next(times)
+            except StopIteration:
+                return 0.05
         with patch.object(controller, "draw_frame") as draw_spy, \
              patch.object(gui, "write_pose_state", side_effect=fake_write), \
-             patch.object(
-                 gui.time, "perf_counter", side_effect=[0.0, 0.05, 0.05]
-             ):
+             patch.object(gui.time, "perf_counter", side_effect=fake_perf):
             controller.run()
 
         self.assertEqual(draw_spy.call_count, 2)
         draw_spy.assert_called_with(controller.frames[3])
         self.assertEqual(controller.frame_index, 4)
-        self.assertEqual(len(writes), 1)
+        # First waypoint must be written; live-frame writes may also occur.
+        self.assertGreaterEqual(len(writes), 1)
+        waypoint_poses = [gui.pose_from_angles(w.angles, w.opening) for w in controller.waypoints]
+        written_poses = [pose for pose, _ in writes]
+        self.assertIn(waypoint_poses[0], written_poses)
         self.assertEqual(len(root.delays), 1)
         self.assertGreaterEqual(root.delays[0], 0)
         self.assertLess(root.delays[0], ra.VIZ_ANIM_FRAME_MS)

@@ -103,26 +103,17 @@ from gui.widgets import (  # noqa: E402
     new_toolbar as _new_toolbar,
 )
 from dume_compat import (  # noqa: E402
-    BASE_RADIUS_MM,
     CONFIG,
-    FINGER_LENGTH,
-    GRIP_DEPTH,
-    POSITION_TOLERANCE_MM,
-    VIZ_ANIM_FRAME_MS,
     CartesianPoint,
     JointAngles,
-    RobotConfig,
     RobotView,
-    _forearm,
-    _require_limits,
     animation_limits,
     check_joint_limits,
-    forward_kinematics,
-    gripper_pose,
     interpolate_joints,
     interpolate_opening,
     inverse_kinematics,
-    verify_fk_ik,
+    origin_centered_limits,
+    Limits,
 )
 from gui.animation import (  # noqa: E402
     finish as _anim_finish_state,
@@ -139,6 +130,7 @@ from gui.view import (  # noqa: E402
     zoom_by as _zoom_by,
 )
 from core.state_utils import pose_from_angles, state_to_angles  # noqa: E402
+from core.state_io import PoseRateLimiter  # noqa: E402
 
 DEFAULT_STATE = brain.DEFAULT_STATE
 HELP_TEXT = brain.HELP_TEXT
@@ -193,6 +185,7 @@ def publish_simulation_pose(pose: dict, *, source: str = "gui") -> None:
 
 
 
+
 def load_state() -> dict:
     """The last pose Dum-E remembers, per joint."""
     return brain.load_state(STATE_FILE)
@@ -207,15 +200,21 @@ def ensure_state_file() -> dict:
     return state
 
 
-def save_state(command: dict) -> None:
-    """Fold a command into the remembered pose and mirror it at the root."""
+def save_state(command: dict, *, publish_live: bool = True) -> None:
+    """Fold a command into the remembered pose.
+
+    ``publish_live`` controls whether the root motor state and simulation bridge
+    are also updated immediately. Animated moves keep this False and stream live
+    frames instead.
+    """
     action = command["action"]
     if action not in MOVE_ACTIONS and action != "home":
         return
     brain.save_state(command, STATE_FILE)
     state = brain.load_state(STATE_FILE)
-    _write_json(ROOT_STATE_FILE, state)
-    publish_simulation_pose(state, source="command")
+    if publish_live:
+        _write_json(ROOT_STATE_FILE, state)
+        publish_simulation_pose(state, source="command")
 
 
 def save_pose_state(pose: dict) -> None:
@@ -351,6 +350,7 @@ class DumEApp:
         self._anim_stop_requested = False
         self._anim_start = 0.0
         self._anim_tick = 0
+        self._state_write_limiter = PoseRateLimiter(0.05)
 
         self.root.bind("<KeyPress>", self._on_key_press)
         self.root.bind("<KeyRelease>", self._on_key_release)
@@ -984,10 +984,8 @@ class DumEApp:
             self._keyboard_needs_flush = False
             self._stop_keyboard(message or "Write failed", show_error=True)
             return
-        publish_simulation_pose(
-            controller.last_written or controller.pose,
-            source="keyboard",
-        )
+        pose = dict(controller.last_written or controller.pose)
+        publish_simulation_pose(pose, source="keyboard")
         self._keyboard_last_publish = time.perf_counter()
         self._keyboard_needs_flush = False
 
@@ -1043,7 +1041,8 @@ class DumEApp:
             self.pose_labels[key].configure(text=f"{value:{digits}}{unit}")
 
     def _persist_visual_pose(self, angles: Optional[JointAngles] = None,
-                             opening: Optional[float] = None) -> None:
+                             opening: Optional[float] = None,
+                             *, publish_live: bool = True) -> None:
         resolved_angles = self._angles if angles is None else angles
         if resolved_angles is None:
             return
@@ -1054,7 +1053,11 @@ class DumEApp:
                 else self.cfg.gripper_opening
             )
         pose = pose_from_angles(resolved_angles, opening)
-        save_pose_state(pose)
+        if publish_live:
+            save_pose_state(pose)
+        else:
+            # Remember the goal in mind state only; root/bridge stream live frames.
+            brain.save_pose_state(pose, STATE_FILE)
         self.state = pose
         self._refresh_pose_labels()
 
@@ -1146,21 +1149,23 @@ class DumEApp:
             self.cmd_status.set("Stopped")
             return
 
-        save_state(command)
-        self.state = load_state()
-        self._refresh_pose_labels()
-        goal = state_to_angles(self.state)
-        target_opening = float(self.state["gripper"])
+        # Remember the command's goal in mind state now; root/bridge follow live frames.
+        goal_preview = absolute_command(command)
+        goal = state_to_angles(goal_preview)
+        target_opening = float(goal_preview["gripper"])
         start_opening = (self._opening if self._opening is not None
                          else self.cfg.gripper_opening)
-        # Animating a pose the arm is already holding would just burn a second
-        # of redraws, so only move when the pose OR the grip opening changes
-        # (opening the fingers is itself a motion worth animating).
         pose_changed = self._angles is None or not _same_pose(self._angles, goal)
         opening_changed = abs(target_opening - start_opening) > 1e-6
         animate = pose_changed or opening_changed
+        save_state(command, publish_live=not animate)
+        self.state = brain.load_state(STATE_FILE)
+        self._refresh_pose_labels()
         self._goto_viz_angles(goal, target_opening, animate=animate,
                               from_opening=start_opening)
+        if not animate:
+            # No animation: make sure the exact pose is published.
+            publish_simulation_pose(pose_from_angles(goal, target_opening), source="command")
         # Movement and home have no other exit, so they have to clear the
         # "Thinking..." that submit_command set. Without this the line stayed
         # stuck on Thinking even though the parser had answered instantly.
@@ -1299,7 +1304,7 @@ class DumEApp:
         """
         self._cancel_anim_job()
         _prepare_animation(
-            self, goal, opening, target, from_opening, start,
+            self, goal, opening, target, from_opening, start=start,
             interpolate_joints=interpolate_joints,
             interpolate_opening=interpolate_opening,
             limits_for_frames=lambda frames, openings, point: animation_limits(
@@ -1320,15 +1325,18 @@ class DumEApp:
         except ValueError as exc:
             messagebox.showerror("DUM-E", str(exc))
             return
-        # The target is the arm's commanded pose. Save it immediately, before
-        # interpolation or the first animation frame begins.
-        self._persist_visual_pose(goal, opening)
+        # Remember the commanded target pose; live frames stream to root/bridge.
+        try:
+            self._persist_visual_pose(goal, opening, publish_live=False)
+        except Exception:
+            pass
         start = self._angles or state_to_angles(self.state)
         start_opening = (self._opening if self._opening is not None
                          else self.cfg.gripper_opening)
         target_opening = self.cfg.gripper_opening if opening is None else opening
         if _same_pose(start, goal) and abs(target_opening - start_opening) <= 1e-6:
             self._draw(goal, opening, target)
+            publish_simulation_pose(pose_from_angles(goal, target_opening), source="gui")
             messagebox.showinfo(
                 "DUM-E",
                 "Start and target poses are identical, so there is nothing to\n"
@@ -1337,13 +1345,45 @@ class DumEApp:
             return
         self._start_animation(goal, opening, target, start_opening, start=start)
 
+    def _publish_live_animation_pose(
+        self, angles: JointAngles, opening: Optional[float], _index: int = 0
+    ) -> None:
+        pose = pose_from_angles(angles, float(self.cfg.gripper_opening if opening is None else opening))
+        limiter = getattr(self, "_state_write_limiter", None)
+        should_write = limiter is None or limiter.should_write()
+        if should_write:
+            try:
+                _write_json(ROOT_STATE_FILE, pose)
+            except Exception:
+                pass
+        publish_simulation_pose(pose, source="gui_live")
+
     def _anim_step(self) -> None:
-        _anim_step_state(self)
+        on_frame = getattr(self, "_publish_live_animation_pose", None)
+        _anim_step_state(self, on_frame=on_frame)
 
     def _anim_stop(self) -> None:
         _anim_stop_state(self)
 
     def _anim_finish(self) -> None:
+        # Persist the final drawn pose so files match where the arm stopped.
+        try:
+            angles = getattr(self, "_angles", None)
+            if angles is not None:
+                opening = getattr(self, "_opening", None)
+                effective_opening = self.cfg.gripper_opening if opening is None else opening
+                pose = pose_from_angles(angles, float(effective_opening))
+                try:
+                    brain.save_pose_state(pose, STATE_FILE)
+                except Exception:
+                    pass
+                _write_json(ROOT_STATE_FILE, pose)
+                publish_simulation_pose(pose, source="gui")
+                self.state = dict(pose)
+                if hasattr(self, "_refresh_pose_labels"):
+                    self._refresh_pose_labels()
+        except Exception:
+            pass
         _anim_finish_state(self, canvas_attr="viz_canvas")
 
     def _goto_viz_angles(self, angles: JointAngles, opening=None, target=None,
