@@ -18,6 +18,28 @@ It is maintainer-facing and grounded in the current code. Function/file referenc
 | GUI / adapters / view math | `gui/*.py`, `dume_compat.py`, `Dum-E.py`, `Dum-E-2finger.py` |
 | Tests / model workflow | `tests/*`, `mind/generate_robot_dataset.py`, `mind/train_robot.py`, `mind/merge_robot.py`, `mind/verify_model.py` |
 
+## 0. Repository and folder responsibilities
+
+This report is the detailed math/algorithm reference; the README files explain day-to-day usage. Folder responsibilities (what code lives where and why):
+
+| Folder / root area | Responsibility | What runs here |
+|---|---|---|
+| Root (`Dum-E.py`, `Dum-E-2finger.py`, `dume_compat.py`) | User-facing desktop apps and compatibility adapter. | Tkinter GUI modes (command/joint/XYZ/keyboard/pick-place), pose publishing. |
+| `core/` | Shared source-of-truth contracts and state/bridge plumbing. | Joint limits, gripper normalization, atomic JSON writes, state<->angle mapping, simulation bridge validation/publishing. |
+| `movements/` | Pure robot math/model/planning. | FK/IK, reachability, joint-limit checks, interpolation, gripper geometry, pick-place waypoint/frame planning. |
+| `gui/` | Reusable GUI primitives. | View-limit math, widgets, animation stepping, XYZ pose resolution/verification. |
+| `mind/` | Natural-language command pipeline and local model workflow. | Prompt, parser/resolver, command/state persistence, dataset generation, training, merge, verification. |
+| `vision/` | Camera-based hand control. | MediaPipe hand landmark extraction, calibration, Cartesian target mapping, IK solve, smoothing/rate limiting, pose writes. |
+| `keyboard_control/` | Keyboard teleop. | Key-state polling (CLI) / Tk key events (GUI), jog integration, clamping, atomic pose writes. |
+| `pick_place_demo/` | Pick-and-place UI/controller layer. | Map/3D rendering, click-to-plan/preview/run, dwell/timing, optional motor mirroring. |
+| `actual_application/` | Embedded firmware. | ESP32 serial parser, CAN servo commands, PWM gripper, watchdog/feedback. |
+| `motor_controller.py` (root) | PC-to-hardware bridge. | Poll state file, validate/map units, serial send/ack verify. |
+| `MatlabSim/` + `sim_dume.m` | Simulation visualization/following. | Simscape models/import scripts, bridge/state followers, local MATLAB pick/place demo. |
+| `3D_model/`, `meshes/` | Mechanical reference assets. | STEP/STL geometry used by CAD/URDF/render pipelines (not control logic). |
+| `docs/` | Reports and generated technical documents. | This algorithm report, FK/IK note, Word overview generator/output. |
+| `tests/` | Automated regression checks for math/control logic. | unittest suites for kinematics, resolver, controller, pick/place, view math, etc. |
+| `agent/`, `hearing/` | Reserved placeholders. | Currently no runtime logic. |
+
 ```mermaid
 flowchart LR
     A[User / sensor input] --> B{Mode}
@@ -35,6 +57,41 @@ flowchart LR
     G --> J[core.simulation_bridge.py]
     G --> K[GUI / Simscape / MATLAB consumers]
 ```
+
+## 0.1 Techniques catalog (applied across the project)
+
+This is a checklist-style map of the techniques used in the codebase, with where they appear. The sections below give the detailed math/logic.
+
+### Math / geometry / kinematics
+- **Planar 2-link geometric IK (law of cosines)** for shoulder/elbow after reducing the chain (`movements/robot_arm.py`: `_ik_rad`, `_ik_stem_world`).
+- **Rigid-link vector composition / effective forearm reduction** (`L2 + (L3 + l_g)*e^(i*joint3)` collapsed to magnitude/offset `m,delta`) to convert a 3-link spatial wrist problem into a 2-link solve.
+- **Forward kinematics by planar accumulation + base yaw rotation** (no DH matrix build in runtime path) (`forward_kinematics`).
+- **Signed radial projection** in shoulder frame (allows folded-behind-base solutions) and base azimuth recovery with `atan2`.
+- **Reachability via triangle inequality / annulus bounds** in shoulder-relative space (`is_reachable`, `_reach_bounds_with_joint3`).
+- **World-frame orientation constraint solving** for vertical tool mode (`joint3="down"`) by subtracting known tool vector then solving 2-link IK.
+- **Deterministic wrist search heuristic** for `joint3="auto"` (proximity-ordered candidate sweep + branch order + limit acceptance).
+- **Angle wrapping / shortest angular delta** (`_wrap_angle`, interpolation wrap for base/roll) to avoid 360-degree jumps.
+- **Linear interpolation in joint space** with wrap-aware channels (`interpolate_joint_angles`).
+- **Rigid-body/tool-axis geometry** for grip point, finger ring, finger arc polyline, contact/clearance estimation, and ball-seating offset along tool axis.
+- **World-roll alignment via vector projection onto tool-normal plane** and nearest-equivalent angle selection (`world_aligned_roll`).
+- **Workspace annulus sampling** (uniform-by-area radius sampling) and clamp-to-annulus projection.
+- **Collision-aware approach planning** (vertical-first attempt, then tool-axis hover backoff / inward hover for constrained down-mode).
+
+### Control / software techniques
+- **Single source-of-truth contract** for joint limits and gripper semantics (`core/robot_contract.py`).
+- **Input normalization/validation** (finite-number checks, range checks, legacy gripper-percent conversion).
+- **Atomic file persistence** (temp file + replace) with Windows lock retry/fallback (`core/state_io.py`, `replace_with_retry`).
+- **Schema-stable state mapping** between persisted keys and kinematic dataclasses (`core/state_utils.py`).
+- **Separation of planning, control, and I/O** (pure planner in `movements/pick_place.py`; GUI/controller/bridge layers inject solvers and handle side effects).
+- **Deterministic rule-based NLP parsing first** (regex/keyword extraction, explicit-number precedence, ambiguity guards) with model fallback (`mind/mind.py`).
+- **Stateful command completion** (fill omitted joints from remembered pose; emit full absolute command/state).
+- **Smoothing/filtering for live control** (EMA), **deadbanding**, and **rate limiting** (vision/keyboard control loops).
+- **Calibration/rebaselining** for hand control (neutral pose capture, hand-loss grace, auto-recalibration on hand switch/return).
+- **Mode-specific safety/feasibility gating** (IK solve + joint-limit checks + reachability checks before accepting poses/waypoints).
+- **Bridge/event protocol validation** for simulation messages (schema/type/range checks before publish).
+- **Serial command/ack verification** with feedback parsing and timeout handling (`motor_controller.py`).
+- **Embedded safety behavior**: command validation, calibration sign/offset, bounded resend watchdog (hold-last-pose) on ESP32 firmware.
+- **Test-driven verification**: unit tests for math, parser, mapping, controllers, and pick/place geometry/sequence; plus model verification scripts for dataset/prompt/model pipeline.
 
 ## 1. Shared contract and state model
 

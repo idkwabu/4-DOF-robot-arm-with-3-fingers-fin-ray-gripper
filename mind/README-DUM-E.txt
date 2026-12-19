@@ -89,7 +89,7 @@ without naming a turn verb ("all the way left" is a command on its own):
     turn all the way right      turn    hard-right       0
 
 The intensifiers are "all the way", "as far as you can", "fully", "completely",
-"entirely", "hard", "far" and "max". Hardening only applies to a turn on its
+"entirely", "hard", "far", "max", "maximum", "maximal" and "maximally". Hardening only applies to a turn on its
 own: "lower the arm all the way to the left" is still down-left at 135, and
 "the arm is fully extended, turn left" is still left at 135.
 
@@ -130,7 +130,7 @@ Files
 
     mind.py                     the runtime: parser, model call, resolver, state
     system_prompt.txt           the model's instructions, and the only copy
-    test_resolver.py            736 checks, no model needed
+    tests/test_resolver.py      768 checks, no model needed
     verify_model.py             end-to-end check against the held-out split
     generate_robot_dataset.py   rebuilds train, validation, and final holdout data
     train_robot.py              QLoRA fine-tune with live validation progress
@@ -142,11 +142,13 @@ Files
 Rebuilding the model
 --------------------
 
-    python test_resolver.py
-    python generate_robot_dataset.py
-    python train_robot.py
-    python merge_robot.py
-    python verify_model.py
+Run from the repository root:
+
+    python tests/test_resolver.py
+    python mind/generate_robot_dataset.py
+    python mind/train_robot.py
+    python mind/merge_robot.py
+    python mind/verify_model.py
 
 Edit system_prompt.txt and rerun from generate_robot_dataset.py onwards: the
 prompt is embedded in every training row, so changing it without rebuilding
@@ -164,8 +166,8 @@ local parser is checked against every held-out prompt, and the model is scored
 only on the prompts that really reach it. Scoring the model alone is
 misleading, because most held-out prompts never get that far.
 
-Last full run: resolver 736 checks, parser 1561/1716 (91.0%), model 119/120 (99.2%),
-end-to-end 1679/1681 (99.9%).
+Last full run: resolver 768 checks, parser answered locally 1561/1716 (91.0%),
+model 119/120 (99.2%), end-to-end 1679/1681 (99.9%).
 
 
 Note on inference

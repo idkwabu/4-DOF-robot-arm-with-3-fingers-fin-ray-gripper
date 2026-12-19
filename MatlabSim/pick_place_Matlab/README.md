@@ -1,10 +1,12 @@
 # Pick/place MATLAB simulation
 
 This folder contains a local copy of the pick/place Tk GUI and its planner,
-plus the Simscape runner. The GUI publishes only to `pick_place_bridge.json`
-in this folder; it does not write the root or `mind` robot state files and
-cannot mirror commands to hardware. Shared kinematics and state utilities are
-imported read-only from the repository.
+plus the Simscape runner. The GUI publishes sequence events to
+`pick_place_bridge.json` in this folder. It also maintains local state files
+(`robot_state.json`, `mind/robot_state.json`, and `mind/robot_command.json`)
+under this folder, but it does not write the repository-root
+`D:\Dum-E\robot_state.json` or control hardware. Shared kinematics and state
+utilities are imported read-only from the repository.
 
 Start MATLAB here and run:
 

@@ -963,7 +963,7 @@ annulus around the excluded base at the origin, 300 mm grid guides, and the
 green drop tray for context. The inner radius uses the largest ball plus the
 5 mm collision margin, so every point in the blue area is safe for every random
 radius. The map is drawn to `±1200 mm`. Its outer radius follows the **J3 mode**
-selector: `auto` uses 95–925 mm, while `down` uses 95–550 mm. Changing the mode
+selector: `auto` uses 95–1060 mm, while `down` uses 95–625 mm. Changing the mode
 redraws both the blue map and the thin 3D reach ring; if the selected spawn is
 outside the new range, the selection is cleared rather than silently moved.
 
@@ -983,20 +983,22 @@ the tray rim.
 The arm follows ten poses — Home, Hover-pick, Descend, Close, Lift,
 Hover-drop, Descend, Open, Lift, Home — while a solid, world-sized gold sphere
 rides with the gripper from Close until it is released into the green **drop**
-tray. Both hover poses sit at `max(z_pick, z_drop) + 150 = 190` mm. In the
-default `auto` mode, each pick and drop first tries the straight-down wrist
-(`joint3="down"`); wherever that is limit-valid, the hover stays directly above
-the ball and the descent is vertical. Only when the vertical pair is
-unreachable does the solver use the free wrist for the full annulus and back
-the hover XY off along the grasp tool axis, so the open fingers do not sweep
-through the ball at maximum reach. Selecting `down` makes the vertical posture
-mandatory: every non-Home pose satisfies
-`joint1 + joint2 + joint3 = -90°`, and the map is limited to the safe
-95–550 mm annulus. A direct down hover is only valid to 534.95 mm at 190 mm
-height, so far picks hover at 500 mm along the same azimuth and descend
+tray. Both hover poses use the shared pick/drop plane height
+`max(z_pick, z_drop) + HOVER_CLEARANCE_MM = 190 mm`; the reported waypoint
+`target.z` is the seated grip-target height (6 mm farther along the tool axis
+from the ball center). In the default `auto` mode, each pick and drop first
+tries the straight-down wrist (`joint3="down"`); wherever that is limit-valid,
+the hover stays directly above the ball and the descent is vertical. Only when
+the vertical pair is unreachable does the solver use the free wrist for the full
+annulus and back the hover XY off along the grasp tool axis, so the open fingers
+do not sweep through the ball at maximum reach. Selecting `down` makes the
+vertical posture mandatory: every non-Home pose satisfies
+`joint1 + joint2 + joint3 = -90°`, and the map is limited to the
+95–625 mm annulus. A direct down hover is only limit-valid to 534.95 mm at
+190 mm height, so far picks hover at 500 mm along the same azimuth and descend
 diagonally to the exact grasp point with the tool still vertical. Geometry
-allows a 636.95 mm grasp radius for a 40 mm ball, but 550 mm is the
-collision-tested operating boundary. Runs use the shared 60-frame
+allows a 636.95 mm down grasp radius for a 40 mm ball; the code uses 625 mm as
+the round limit-checked operating boundary. Runs use the shared 60-frame
 eased interpolation, wall-clock paced at 16 ms: 552 frames (~8.8 s) with
 mirroring off, or 652 frames (~10.4 s) with mirroring on to keep the 0.2 s motor
 settle time. A slow redraw skips display frames rather than stretching the run,
@@ -1043,9 +1045,10 @@ committed scripts — the rest were run ad hoc and are not in the repository.
 
 | Check | Where it lives | Result |
 |---|---|---|
-| Resolver suite | `tests/test_resolver.py` | **736 checks, 0 failed** |
-| Unittest suites | root / `movements` / `pick_place_demo` / `mind` | **31 + 40 + 60 + 44 passed, 0 failed** |
-| Static analysis | `pyrightconfig.json` | **0 errors, 0 warnings** |
+| Resolver suite | `tests/test_resolver.py` | **768 checks, 0 failed** (current) |
+| Root unittest suite | `tests/` | **158 tests, 4 failures, 10 errors** (current, Python 3.13 / .venv) |
+| Pick-place unittest suite | `tests/pick_place/` | **60 tests, 14 failures, 7 errors** (current, Python 3.13 / .venv) |
+| Static analysis | `pyrightconfig.json` | Not rerun in this session |
 | FK -> IK -> FK round-trip | `robot_arm.verify_fk_ik()` | **40 / 40** at 0.000000 mm |
 | Dataset prompt staleness | `mind/verify_model.py` | **0 stale rows** of 1716 |
 | End-to-end pipeline | `mind/verify_model.py` | **1679 / 1681** = 99.9% |
@@ -1064,6 +1067,14 @@ The parser coverage number is the one that explains the rest. The deterministic 
 answers 91.0% of the holdout on its own, so the model only ever sees the remaining ~9% —
 and on that slice it scores 99.2%. The end-to-end figure is the whole pipeline, parser
 and model combined.
+
+The all-green unittest counts previously listed here were historical; the current
+local run is recorded in the table above. The root-suite failures/errors are
+mostly stale harness expectations around the current `dume_compat` / GUI runtime
+layout plus two renderer/roll expectation mismatches. The pick-place
+failures/errors mix stale constant names in tests with geometry expectations that
+no longer match the current pick-place model (seat-depth target offset and the
+current annulus/clearance behavior).
 
 Reproduce the committed checks with:
 
@@ -1119,11 +1130,11 @@ The seed `"Tilt down and center the base"` is labelled `move` / `down-middle`, b
 "tilt" is a `tilt` action. This teaches the model that action words are unreliable, and it
 is a contributing cause of issue 3.
 
-### 5. `HELP_TEXT` does not list the compound middle directions
+### 5. `HELP_TEXT` compound middle directions — resolved
 
-`HELP_TEXT` in both `Dum-E.py` and `mind/mind.py` advertises `move up-left/up-right/down-left/down-right`
-but omits `up-middle` and `down-middle`, which the parser fully supports. Ask the model for
-help and it will under-report its own vocabulary.
+`HELP_TEXT` in `mind/mind.py` (reused by the main GUI) now advertises
+`up-middle` and `down-middle` alongside the other compound directions, matching
+the parser and the direction table.
 
 ### 6. `_load_model()` has no error handling
 
@@ -1166,8 +1177,8 @@ Also stale and now fixed:
   `WRIST_STEM_ANGLE` as a *fixed* stem kink rather than a commandable fourth joint, and
   omitted `joint3` from the `JOINT_LIMITS` listing. It now documents the repaired
   `RobotArm` facade as well.
-- `mind/README-DUM-E.txt` reported `test_resolver.py` as having 211 assertions where the
-  suite runs 736.
+- `mind/README-DUM-E.txt` previously reported `test_resolver.py` as having 211 assertions; the
+  current suite lives at `tests/test_resolver.py` and runs 768 checks.
 
 Every numeric claim in `movements/README.md` is now re-derived from
 `movements/robot_arm.py`, and every Python block in both documents executes as written.
@@ -1205,7 +1216,7 @@ removed; its `is_reachable` delegates to inverse kinematics directly.
 The inner reach bound is reported as `abs(L1 - m)`. With the current dimensions, `m`
 equals `L1 = 400 mm` at `joint3 ≈ ±112.07°`, inside the allowed wrist travel, so the
 inner bound reaches zero there. At either wrist limit (`joint3 = ±120°`), the inner
-bound is 56.93 mm. The bound is symmetric in the sign of `joint3` because `m` depends
+bound is 39.21 mm. The bound is symmetric in the sign of `joint3` because `m` depends
 on `cos(joint3)`.
 
 ### 14. Opening once leaked into the kinematic chain
@@ -1226,15 +1237,56 @@ stability but no longer affect their results.
 
 ---
 
+## Repository layout
+
+The root contains the runnable entry points, the shared state/bridge files, and one folder per subsystem.
+
+| Path | What it is | Main entry points / notes |
+|---|---|---|
+| Dum-E.py | Main 3-finger desktop GUI (command, joint, XYZ, keyboard, pick-and-place modes). | Run python Dum-E.py. Uses dume_compat.py, gui/, mind/, movements/, core/. |
+| Dum-E-2finger.py | Same main GUI configured for a 2-finger gripper. | Run python Dum-E-2finger.py. |
+| dume_compat.py | Backward-compatible adapter layer over the shared kinematics/renderer API. | Imported by the GUIs/launchers; prefer movements/robot_arm.py for new code. |
+| motor_controller.py | PC-side bridge: watches 
+obot_state.json, validates it, sends serial CSV to ESP32. | Run python motor_controller.py --port COM3. |
+| sim_dume.m | MATLAB/Simulink follower for live/simulated pose updates. | Reads bridge/state files used by the simulation workflow. |
+| 
+obot_state.json | Live shared pose state (degrees + normalized gripper closure). | Written by GUIs/controllers; consumed by motor bridge / Simscape followers. |
+| 
+obot_command.json | Command record (legacy/root mirror). | Canonical language command file is mind/robot_command.json. |
+| simulation_bridge.json | GUI -> Simulink bridge envelope for pose/pick-place events. | Produced by core/simulation_bridge.py. |
+| loop_constraints.json | Gripper closed-loop joint constraints for Simscape import. | Used by MATLAB import/follow scripts. |
+| cad_inertia_estimates.json | Preliminary CAD-derived mass/inertia estimates. | Not verified physical properties. |
+| dum_e_v2_mk16.urdf | Robot URDF used by Simscape export/import flow. | Mechanical source for kinematic/visual frames. |
+| pyrightconfig.json | Static type-checking configuration. | Excludes generated/large model folders. |
+| core/ | Shared contract, atomic state I/O, pose mapping, Simulink bridge helpers. | See core/README.md. |
+| movements/ | Kinematics, interpolation, gripper math, pick-place planner. | See movements/README.md. |
+| gui/ | Tk/Matplotlib GUI widgets, view limits, animation and pose helpers. | See gui/README.md. |
+| mind/ | Natural-language parser/model runtime, prompt, datasets, training/verify scripts. | See mind/README-DUM-E.txt. |
+| ision/ | Webcam hand-pose IK controller. | See ision/README.md. |
+| keyboard_control/ | Keyboard jog controller and simulator. | See keyboard_control/README.md. |
+| pick_place_demo/ | Shared pick-and-place GUI/controller/tests/calculation notes. | See pick_place_demo/README.md. |
+| ctual_application/ | Embedded firmware (ESP32 + CubeMars CAN + MG996R PWM). | See ctual_application/README.md. |
+| MatlabSim/ | Simscape/Simulink models, import helpers, and local pick-place MATLAB runner. | See MatlabSim/README.md. |
+| 3D_model/ | CAD STEP source exports (reference geometry). | See 3D_model/README.md. |
+| meshes/ | STL meshes used by rendering/URDF workflows. | Binary assets. |
+| docs/ | Reports and technical documents (algorithms/math, kinematics note, generated overviews). | See docs/README.md. |
+| 	ests/ | Automated unit/integration-style tests (no hardware required for most). | See 	ests/README.md. |
+| gent/ | Placeholder package (currently empty). | Reserved; no runtime behavior. |
+| hearing/ | Placeholder package (currently empty). | Reserved; no runtime behavior. |
+
+Generated/local-only directories such as .venv/, __pycache__/, .git/, and model weight folders are environment artifacts, not source-of-truth documentation.
+
 ## Further documentation
 
 | Document | Contents | Reliability |
 |---|---|---|
-| `mind/README-DUM-E.txt` | Full parser and resolver reference, every rule, every regex | Current — presets, state-file ownership and verification figures corrected |
-| `movements/README.md` | Kinematics derivation, signed-radius reasoning, effective forearm | Current — equations, examples and reach values re-derived from source |
-| `vision/README.md` | Palm-pose IK control map, calibration, tuning and troubleshooting | Current — pinch-to-closure map corrected |
-| `keyboard_control/README.md` | Keyboard jog map, CLI/GUI options, simulator and safety notes | Current |
-| `mind/system_prompt.txt` | The model's exact contract | Source of truth |
+| docs/Algorithms.md | Detailed report of the math and algorithms used across the project (kinematics, IK modes, pick/place planning, parsing, control, bridge, tests/training). | Current maintainer report (this update). |
+| docs/KINEMATICS_FK_IK.txt | Focused FK/IK derivation note for the arm model. | Current. |
+| mind/README-DUM-E.txt | Full parser and resolver reference, every rule, every regex | Current - presets, state-file ownership and verification figures corrected |
+| movements/README.md | Kinematics derivation, signed-radius reasoning, effective forearm | Current - equations, examples and reach values re-derived from source |
+| ision/README.md | Palm-pose IK control map, calibration, tuning and troubleshooting | Current - pinch-to-closure map corrected |
+| keyboard_control/README.md | Keyboard jog map, CLI/GUI options, simulator and safety notes | Current |
+| mind/system_prompt.txt | The model's exact contract | Source of truth |
 
 For anything the sub-documents disagree on, the source code wins.
 

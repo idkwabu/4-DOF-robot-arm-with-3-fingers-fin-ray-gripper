@@ -1,10 +1,11 @@
 DUM-E SIMSCAPE PRELIMINARY EXPORT
 
 The URDF itself is an open-loop tree. In MATLAB, set the current folder to
-this export folder and run:
-    import_dume_simscape
-The helper restores the three gripper closure joints using the joint frames
-in loop_constraints.json. The Fusion design is not modified. Eleven legacy
+this export folder and run `follow_dume_v2` (or
+`follow_dume_v2('rebuildSource')` to force regeneration). The runner rebuilds
+`dum_e_simscape_generated.slx` from `dum_e_v2_mk16.urdf` when it is missing or
+stale, and restores the three gripper closure joints using the joint frames
+in `loop_constraints.json`. The Fusion design is not modified. Eleven legacy
 joints with missing endpoints are not included.
 
 PRELIMINARY INERTIAS: The source assigns Steel at 7850 kg/m^3 to every body.

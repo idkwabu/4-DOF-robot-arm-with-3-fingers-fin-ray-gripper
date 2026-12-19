@@ -46,8 +46,17 @@ l_g = arc_radius * sin(curl)
     = 88.0214357317039 mm
 ```
 
-The grip point is the ball centre. It does **not** move when the fingers open
-or close; the closure only swings the rigid fingers around the tool axis.
+The physical ball centre is `surface_z + R_ball`. The IK **grip target** is
+offset `GRIP_SEAT_DEPTH_MM = 6.0 mm` farther along the tool axis so the ball
+sits deeper in the palm instead of at the fingertip plane:
+
+```text
+ball_centre = (x, y, surface_z + R_ball)
+grip_target = ball_centre + 6.0 mm * tool_axis
+```
+
+The grip point does **not** move when the fingers open or close; closure only
+swings the rigid fingers around the tool axis.
 
 Joint limits used by the solver:
 
@@ -91,11 +100,14 @@ The outer radius depends on the selected J3 mode:
 
 | J3 mode | Outer radius | Reason |
 |---|---:|---|
-| `auto` | `925 mm` | Collision-tested operating cap for open-finger approach paths |
-| `down` | `550 mm` | Collision-tested cap; far picks hover inward at `500 mm` |
+| `auto` | `1060 mm` | Limit-checked open-finger annulus (small margin inside ~1066 mm) |
+| `down` | `625 mm` | Limit-checked vertical-wrist annulus; far picks hover inward at `500 mm` |
 
-The `auto` value was swept around the full circle at grasp and hover heights
-for every ball radius, for both 3-finger and 2-finger grippers.
+The `auto` value is the round limit-checked boundary used by the planner for
+open-finger approaches across ball radii. `down` uses the largest round
+vertical-wrist grasp boundary from the same planner assumptions; when a direct
+hover is not limit-valid at the shared hover height, the hover is backed off to
+`500 mm` and the descent stays vertical in tool orientation.
 
 ### Drop tray
 
@@ -117,8 +129,8 @@ inset ≥ R_ball + 5
 ```
 
 The farthest tray corner is `sqrt(470² + 160²) ≈ 496.5 mm`, so the tray is
-inside even the stricter `500 mm` down-mode annulus. Random drop points stay
-near or below about `440 mm`.
+inside the strict down-mode operating envelope. Random drop points stay well
+inside the tray and below the 500 mm down hover-backoff radius.
 
 ---
 
@@ -133,12 +145,16 @@ z_hover = max(z_pick_surface, z_drop_surface) + 150
 ```
 
 Using one height means the swing from the pick side to the drop side never
-changes altitude. The grasp heights are:
+changes altitude. The physical ball-centre heights are:
 
 ```text
-z_pick_grasp = 0 + R_ball
-z_drop_grasp = 40 + R_ball
+z_pick_ball = 0 + R_ball
+z_drop_ball = 40 + R_ball
 ```
+
+The corresponding IK grasp targets are 6 mm deeper along the tool axis
+(`GRIP_SEAT_DEPTH_MM`), so the reported waypoint `target.z` is the grip-target
+height, not the ball-centre height.
 
 `R_ball` is re-rolled on every `Run sequence`, between `20 mm` and `40 mm`.
 The clicked spawn `(x, y)` is preserved; only the drop point and radius are
@@ -212,7 +228,7 @@ No command JSON key changes between modes.
    This keeps the open fingers outside the ball until `Close`.
 5. Solve the hover pose at that backed-off XY point.
 
-`auto` uses the `95–925 mm` annulus. It prefers a vertical approach wherever
+`auto` uses the `95–1060 mm` annulus. It prefers a vertical approach wherever
 the arm can make one, but falls back to the free wrist near the outer edge.
 
 ---
@@ -295,10 +311,10 @@ The drop tray is already inside `500 mm`, so the drop side keeps its normal
 direct hover and descent. Therefore:
 
 ```text
-exact grasp limit, largest ball = 636.9498 mm
-safe down-mode map outer radius = 550 mm
-hover backoff radius            = 500 mm
-inner clearance radius          = 95 mm
+exact grasp limit, largest ball = 636.9498 mm (geometry)
+configured down-mode outer radius = 625 mm
+hover backoff radius              = 500 mm
+inner clearance radius            = 95 mm
 ```
 
 The `700 mm` sum of `L1` and `L2` is the maximum two-link **span**, not the
@@ -306,11 +322,11 @@ ground-plane radius. At grasp height the down pose uses essentially all of it;
 at hover height part of that span must point upward, so the radial radius is
 smaller.
 
-The 550 mm map cap is below the geometric grasp limit to keep open-finger
-diagonal approaches clear of the largest sphere. Both operating caps were
-checked at 15-degree azimuth increments for two- and three-finger grippers,
-20 mm and 40 mm balls, and complete waypoint paths. Far down picks hover at
-`500 mm`; the grasp remains at the clicked position.
+The 625 mm down cap is the round limit-checked grasp boundary used by code.
+Direct down hover is more restrictive at the shared hover height, so far down
+picks hover at `500 mm` and then descend diagonally to the exact clicked grasp
+while keeping the tool vertical. The auto cap is the larger 1060 mm free-wrist
+annulus used by the planner.
 
 ---
 

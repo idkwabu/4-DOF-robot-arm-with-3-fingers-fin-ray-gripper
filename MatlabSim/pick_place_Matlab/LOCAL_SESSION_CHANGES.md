@@ -1,16 +1,18 @@
 # Local pick/place changes
 
-This log records the local-only changes made in this session for possible
-later porting to the global GUI. Source changes are confined to
-`MatlabSim\pick_place_Matlab`; shared repository libraries were imported, not
-edited.
+This log records the local-only changes made for possible later porting to
+the global GUI, plus a subsequent global geometry rollout (see below). The
+initial source changes were confined to `MatlabSim\pick_place_Matlab`;
+shared libraries and canonical URDFs were later updated to match.
 
 ## 2026-12-06
 
 ### Start Simscape before the first sequence
 
-- `follow_dume_pick_place.m` now waits for a new `session_ready` bridge event
-  rather than waiting for **Run sequence**. It configures and starts the live
+- `follow_dume_pick_place.m` now waits for a bridge message with a new
+  `sequence_id` (published as `session_ready` at local GUI startup) rather
+  than waiting for **Run sequence**; with `startGui=false` and an existing
+  bridge file it proceeds immediately. It configures and starts the live
   model as soon as the local Tk GUI is initialized.
 - The initial bridge event supplies a home pose, placeholder ball position,
   tray geometry, and the session ball radius. The existing continuous

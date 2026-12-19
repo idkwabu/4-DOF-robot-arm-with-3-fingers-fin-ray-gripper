@@ -1,10 +1,12 @@
 DUM-E V3 MK19 SIMSCAPE PRELIMINARY EXPORT
 
-The URDF is an open-loop tree containing 15 links, 13 revolute joints,
-and the gripper slider. In MATLAB, make this folder current and run:
-    import_dume_simscape
-The helper restores four gripper closure joints from loop_constraints.json
-and applies standard gravity in the Y-up frame, [0 -9.80665 0] m/s^2.
+The URDF is an open-loop tree containing 15 links, 13 revolute/continuous
+joints, and one prismatic gripper slider (14 joints total). In MATLAB, make
+this folder current and run `follow_dume_v3` (or
+`follow_dume_v3('rebuildSource')` to force regeneration of
+`dum_e_v3_generated.slx` from `dum_e_v3_mk19.urdf`). The runner restores four
+gripper closure joints from `loop_constraints.json` and applies standard
+gravity in the Y-up frame, [0 -9.80665 0] m/s^2.
 The base link is attached to the simulated world.
 
 PRELIMINARY INERTIAS: CAD-assigned material/density is used, not independently verified.
